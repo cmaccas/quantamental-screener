@@ -73,7 +73,8 @@ def build_universe(client, cfg: dict, ua: str):
     res = resolve(symbols, set(membership.current), sec_map, aliases)
     if (res["method"] == "unresolved").any():
         names = fetch_sp500_change_names(ua)  # best effort; Wikipedia currently has no change table
-        names.update(load_names(uc.get("former_names_csv", "data/former_member_names.csv")))
+        curated, pinned = load_names(uc.get("former_names_csv", "data/former_member_names.csv"))
+        names.update(curated)
         try:
             index = parse_cik_lookup(client.get_text(CIK_LOOKUP_URL, "cik-lookup-data.txt"))
         except Exception as exc:
@@ -88,7 +89,7 @@ def build_universe(client, cfg: dict, ua: str):
         if miss:
             print("  e.g. no SEC match: " + "; ".join(miss))
         chooser = make_chooser(client, first_member_dates(membership, todo), bc["start"])
-        res = resolve(symbols, set(membership.current), sec_map, aliases, names, index, chooser)
+        res = resolve(symbols, set(membership.current), sec_map, aliases, names, index, chooser, pinned)
 
     cur = current.set_index("ticker")
     meta = {}

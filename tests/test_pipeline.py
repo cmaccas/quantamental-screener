@@ -278,3 +278,14 @@ def test_wikipedia_change_table_both_layouts():
     current = pd.DataFrame({"Symbol": ["AAA"], "Security": ["Aaa"]})
     assert parse_change_table([current, multi]) == {"BBB": "Bbb Corp", "XLNX": "Xilinx"}
     assert parse_change_table([current, flat]) == {"NOW": "ServiceNow", "CELG": "Celgene"}
+
+
+def test_pinned_cik_beats_shared_name(tmp_path):
+    from qscreen.data.tickers import load_names, parse_cik_lookup, resolve
+
+    names, pinned = load_names(_write(tmp_path, "n.csv", "symbol,name,cik\nVIAB,Viacom Inc,1339947\nCBS,CBS Corp,\n"))
+    idx = parse_cik_lookup("VIACOM INC:813828:\nVIACOM INC:1339947:\nCBS CORP:813828:\n")
+    r = resolve(["VIAB", "CBS"], set(), pd.DataFrame(columns=["ticker", "cik", "name"]), {}, names, idx,
+                choose=lambda s, c: 813828, pinned=pinned).set_index("symbol")
+    assert r.at["VIAB", "cik"] == 1339947 and r.at["CBS", "cik"] == 813828
+    assert r.at["VIAB", "canonical"] != r.at["CBS", "canonical"]          # two companies stay two companies

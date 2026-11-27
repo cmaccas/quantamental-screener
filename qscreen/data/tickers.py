@@ -59,12 +59,16 @@ def lookup_name(name: str, idx: dict[str, set[int]]) -> set[int]:
     return idx.get(norm_name(name)) or idx.get(sorted_key(name)) or set()
 
 
-def load_names(path: str | Path) -> dict[str, str]:
+def load_names(path: str | Path) -> tuple[dict[str, str], dict[str, int]]:
+    """Returns (symbol -> company name, symbol -> pinned CIK where the file gives one)."""
     p = Path(path)
     if not p.exists():
-        return {}
-    df = pd.read_csv(p, comment="#")
-    return {str(s).upper().replace(".", "-"): str(n) for s, n in zip(df["symbol"], df["name"])}
+        return {}, {}
+    df = pd.read_csv(p, comment="#", dtype=str)
+    sym = df["symbol"].str.upper().str.replace(".", "-", regex=False)
+    names = dict(zip(sym, df["name"]))
+    pinned = {s: int(c) for s, c in zip(sym, df.get("cik", pd.Series(index=df.index, dtype=str))) if isinstance(c, str) and c.strip().isdigit()}
+    return names, pinned
 
 
 def load_aliases(path: str | Path) -> dict[str, str]:
@@ -83,6 +87,7 @@ def resolve(
     change_names: dict[str, str] | None = None,
     name_index: dict[str, set[int]] | None = None,
     choose=None,
+    pinned: dict[str, int] | None = None,
 ) -> pd.DataFrame:
     """Return one row per symbol: symbol, canonical, cik, name, method, check_reuse.
 
@@ -92,9 +97,12 @@ def resolve(
     m = sec_map.set_index("ticker")
     change_names = change_names or {}
     name_index = name_index or {}
+    pinned = pinned or {}
     rows = []
     for s in symbols:
-        if s in aliases and aliases[s] in m.index:
+        if s in pinned and s not in m.index:
+            rows.append((s, s, int(pinned[s]), change_names.get(s), "name_match", False))
+        elif s in aliases and aliases[s] in m.index:
             new = aliases[s]
             rows.append((s, new, int(m.at[new, "cik"]), m.at[new, "name"], "renamed", False))
         elif s in m.index:
