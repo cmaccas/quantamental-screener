@@ -59,8 +59,8 @@ def cmd_demo(args) -> None:
 def build_universe(client, cfg: dict, ua: str):
     """Point-in-time membership plus a resolved identity (CIK, data ticker, sector) for every
     symbol that was in the index during the backtest. Returns (membership, resolution, meta)."""
-    from .data.tickers import (CIK_LOOKUP_URL, first_member_dates, load_aliases, make_chooser, norm_name,
-                               parse_cik_lookup, resolve, sic_to_sector)
+    from .data.tickers import (CIK_LOOKUP_URL, first_member_dates, load_aliases, load_names, lookup_name,
+                               make_chooser, parse_cik_lookup, resolve, sic_to_sector)
     from .data.universe import Membership, fetch_sp500_change_names, fetch_sp500_current
 
     uc, bc = cfg["universe"], cfg["backtest"]
@@ -72,7 +72,8 @@ def build_universe(client, cfg: dict, ua: str):
     aliases = load_aliases(uc.get("ticker_aliases_csv", "data/ticker_aliases.csv"))
     res = resolve(symbols, set(membership.current), sec_map, aliases)
     if (res["method"] == "unresolved").any():
-        names = fetch_sp500_change_names(ua)
+        names = fetch_sp500_change_names(ua)  # best effort; Wikipedia currently has no change table
+        names.update(load_names(uc.get("former_names_csv", "data/former_member_names.csv")))
         try:
             index = parse_cik_lookup(client.get_text(CIK_LOOKUP_URL, "cik-lookup-data.txt"))
         except Exception as exc:
@@ -80,10 +81,10 @@ def build_universe(client, cfg: dict, ua: str):
             index = {}
         todo = res.loc[res["method"] == "unresolved", "symbol"].tolist()
         named = [t for t in todo if t in names]
-        hits = [t for t in named if norm_name(names[t]) in index]
-        print(f"  name matching: {len(names)} names from Wikipedia's change table, {len(index)} SEC names; "
+        hits = [t for t in named if lookup_name(names[t], index)]
+        print(f"  name matching: {len(names)} company names, {len(index)} SEC name keys; "
               f"{len(named)}/{len(todo)} unresolved symbols have a name, {len(hits)} of those match an SEC name")
-        miss = [f"{t}={names[t]!r}->{norm_name(names[t])!r}" for t in named if t not in hits][:15]
+        miss = [f"{t}={names[t]!r}" for t in named if t not in hits][:20]
         if miss:
             print("  e.g. no SEC match: " + "; ".join(miss))
         chooser = make_chooser(client, first_member_dates(membership, todo), bc["start"])

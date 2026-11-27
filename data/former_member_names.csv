@@ -1,0 +1,109 @@
+# Company names for former S&P 500 members whose tickers are no longer in the SEC's ticker list
+# (mostly acquired or delisted). The pipeline matches each name against every current and former
+# name on file at the SEC, and when several registrants match, keeps the one that was filing
+# financial statements while the symbol was in the index. Wrong or ambiguous names fail safe
+# (left unresolved), they are not guessed.
+symbol,name
+AABA,Altaba Inc
+ABMD,Abiomed Inc
+ADS,Alliance Data Systems Corp
+AET,Aetna Inc
+AGN,Allergan plc
+ALXN,Alexion Pharmaceuticals Inc
+ANDV,Andeavor
+ATVI,Activision Blizzard Inc
+AVB,AvalonBay Communities Inc
+BBBY,Bed Bath & Beyond Inc
+BCR,C R Bard Inc
+BK,Bank of New York Mellon Corp
+CA,CA Inc
+CBS,CBS Corp
+CDAY,Ceridian HCM Holding Inc
+CELG,Celgene Corp
+CERN,Cerner Corp
+CMA,Comerica Inc
+COG,Cabot Oil & Gas Corp
+COL,Rockwell Collins Inc
+CSRA,CSRA Inc
+CTLT,Catalent Inc
+CTRA,Coterra Energy Inc
+CTXS,Citrix Systems Inc
+CXO,Concho Resources Inc
+DAY,Dayforce Inc
+DFS,Discover Financial Services
+DISCA,Discovery Inc
+DISCK,Discovery Inc
+DISH,DISH Network Corp
+DNB,Dun & Bradstreet Corp
+DRE,Duke Realty Corp
+EA,Electronic Arts Inc
+ENDP,Endo International plc
+EQR,Equity Residential
+ESRX,Express Scripts Holding Co
+ETFC,E*TRADE Financial Corp
+EVHC,Envision Healthcare Corp
+FL,Foot Locker Inc
+FLIR,FLIR Systems Inc
+FTR,Frontier Communications Corp
+GGP,GGP Inc
+HAR,Harman International Industries Inc
+HBI,Hanesbrands Inc
+HCP,HCP Inc
+HES,Hess Corp
+HFC,HollyFrontier Corp
+HOLX,Hologic Inc
+INFO,IHS Markit Ltd
+IPG,Interpublic Group of Companies Inc
+JEC,Jacobs Engineering Group Inc
+JNPR,Juniper Networks Inc
+JWN,Nordstrom Inc
+K,Kellogg Co
+KSU,Kansas City Southern
+KVUE,Kenvue Inc
+LEG,Leggett & Platt Inc
+LLL,L3 Technologies Inc
+LLTC,Linear Technology Corp
+LVLT,Level 3 Communications Inc
+MJN,Mead Johnson Nutrition Co
+MMC,Marsh & McLennan Companies Inc
+MNK,Mallinckrodt plc
+MON,Monsanto Co
+MRO,Marathon Oil Corp
+MXIM,Maxim Integrated Products Inc
+MYL,Mylan NV
+NBL,Noble Energy Inc
+NFX,Newfield Exploration Co
+NLSN,Nielsen Holdings plc
+PBCT,People's United Financial Inc
+PDCO,Patterson Companies Inc
+PEAK,Healthpeak Properties Inc
+PSKY,Paramount Skydance Corp
+PX,Praxair Inc
+PXD,Pioneer Natural Resources Co
+QRVO,Qorvo Inc
+RAI,Reynolds American Inc
+RHT,Red Hat Inc
+RTN,Raytheon Co
+SCG,SCANA Corp
+SEE,Sealed Air Corp
+SIVB,SVB Financial Group
+SNI,Scripps Networks Interactive Inc
+SPLS,Staples Inc
+SRCL,Stericycle Inc
+SWN,Southwestern Energy Co
+TGNA,Tegna Inc
+TIF,Tiffany & Co
+TSS,Total System Services Inc
+TWTR,Twitter Inc
+TWX,Time Warner Inc
+VAR,Varian Medical Systems Inc
+VIAB,Viacom Inc
+VIAC,ViacomCBS Inc
+WBA,Walgreens Boots Alliance Inc
+WBD,Warner Bros Discovery Inc
+WCG,WellCare Health Plans Inc
+WFM,Whole Foods Market Inc
+WRK,WestRock Co
+XEC,Cimarex Energy Co
+XL,XL Group Ltd
+XLNX,Xilinx Inc

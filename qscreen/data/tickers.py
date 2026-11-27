@@ -28,13 +28,20 @@ _SUFFIXES = {
 
 
 def norm_name(name: str) -> str:
-    s = re.sub(r"[^A-Z0-9 ]", " ", str(name).upper().replace("&", " AND "))
+    s = re.sub(r"/[A-Z]{2,3}/?", " ", str(name).upper())          # SEC state tags like /NJ/ or /DE
+    s = re.sub(r"[^A-Z0-9 ]", " ", s.replace("&", " AND "))
     words = [w for w in s.split() if w not in _SUFFIXES]
     return " ".join(words)
 
 
+def sorted_key(name: str) -> str:
+    """Word-order-free key: the SEC often files names inverted ('BARD C R INC' for C. R. Bard)."""
+    return "~" + " ".join(sorted(norm_name(name).split()))
+
+
 def parse_cik_lookup(text: str) -> dict[str, set[int]]:
-    """SEC cik-lookup-data.txt ('NAME:CIK:' per line, every current and former name) -> name index."""
+    """SEC cik-lookup-data.txt ('NAME:CIK:' per line, every current and former name) -> name index.
+    Each name is indexed both as written and word-order-free."""
     idx: dict[str, set[int]] = {}
     for line in text.splitlines():
         parts = line.rstrip().rsplit(":", 2)
@@ -42,8 +49,22 @@ def parse_cik_lookup(text: str) -> dict[str, set[int]]:
             continue
         key = norm_name(parts[0])
         if key:
-            idx.setdefault(key, set()).add(int(parts[1]))
+            cik = int(parts[1])
+            idx.setdefault(key, set()).add(cik)
+            idx.setdefault(sorted_key(parts[0]), set()).add(cik)
     return idx
+
+
+def lookup_name(name: str, idx: dict[str, set[int]]) -> set[int]:
+    return idx.get(norm_name(name)) or idx.get(sorted_key(name)) or set()
+
+
+def load_names(path: str | Path) -> dict[str, str]:
+    p = Path(path)
+    if not p.exists():
+        return {}
+    df = pd.read_csv(p, comment="#")
+    return {str(s).upper().replace(".", "-"): str(n) for s, n in zip(df["symbol"], df["name"])}
 
 
 def load_aliases(path: str | Path) -> dict[str, str]:
@@ -78,8 +99,8 @@ def resolve(
             rows.append((s, new, int(m.at[new, "cik"]), m.at[new, "name"], "renamed", False))
         elif s in m.index:
             rows.append((s, s, int(m.at[s, "cik"]), m.at[s, "name"], "sec_ticker", s not in current))
-        elif s in change_names and norm_name(change_names[s]) in name_index:
-            ciks = name_index[norm_name(change_names[s])]
+        elif s in change_names and lookup_name(change_names[s], name_index):
+            ciks = lookup_name(change_names[s], name_index)
             pick = next(iter(ciks)) if len(ciks) == 1 else (choose(s, sorted(ciks)) if choose else None)
             if pick is not None:
                 rows.append((s, s, int(pick), change_names[s], "name_match", False))
