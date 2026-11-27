@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import argparse
+from pathlib import Path
 import os
 import sys
 import time
@@ -30,8 +31,26 @@ def _finish(data: Data, cfg: dict, bt: dict | None, ff: pd.DataFrame | None, met
         attributions.append(attribute(bt["returns"]["port"], sf, None, "In-universe style factors (MKT, QUAL, VAL, MOM)"))
     payload = build_payload(snap, data.close, cfg, bt, attributions, {"names": data.meta["name"].to_dict(), "meta": meta_block})
     path = write_json(payload, out)
+    write_score_history(data, snap, bt, Path(out).with_name("score_history.csv.gz"))
     print(f"Wrote {path} ({path.stat().st_size / 1e6:.2f} MB): {len(payload['stocks'])} scored names, "
           f"{len(snap.weights)} holdings as of {snap.date.date()}")
+
+
+def write_score_history(data: Data, snap, bt: dict | None, path: Path) -> None:
+    """Monthly scores for every ranked company (plus the latest snapshot), keyed by SEC CIK, so
+    other tools (the ETF allocator's holdings look-through) can reuse them point-in-time."""
+    frames = [bt["score_panel"]] if bt and len(bt.get("score_panel", [])) else []
+    last = snap.scores[["composite", "quality", "value", "momentum"]].dropna(subset=["composite"])
+    frames.append(last.assign(date=snap.date).rename_axis("ticker").reset_index())
+    df = pd.concat(frames, ignore_index=True)
+    cik = data.meta["cik"] if "cik" in data.meta else pd.Series(dtype=float)
+    df["cik"] = df["ticker"].map(cik)
+    df["name"] = df["ticker"].map(data.meta["name"])
+    df["sector"] = df["ticker"].map(data.meta["sector"])
+    df["date"] = pd.to_datetime(df["date"]).dt.date
+    cols = ["date", "ticker", "cik", "name", "sector", "composite", "quality", "value", "momentum"]
+    df[cols].round(4).to_csv(path, index=False, compression="gzip")
+    print(f"Wrote {path} ({len(df)} rows, {df['date'].nunique()} dates)")
 
 
 def cmd_demo(args) -> None:

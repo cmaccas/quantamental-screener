@@ -44,6 +44,6 @@ jobs:
         run: |
           git config user.name "screener-bot"
           git config user.email "screener-bot@users.noreply.github.com"
-          git add web/data/screener_output.json data/sp500_membership.csv
+          git add web/data/screener_output.json web/data/score_history.csv.gz data/sp500_membership.csv
           git diff --cached --quiet || git commit -m "Refresh screener data $(date -u +%Y-%m-%d)"
           git push

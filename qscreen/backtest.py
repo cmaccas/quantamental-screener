@@ -61,7 +61,7 @@ def run_backtest(data: Data, cfg: dict, progress: bool = True) -> dict:
     bc = cfg["backtest"]
     dates = rebalance_dates(data.close, bc["start"], bc["end"] or None)
     cost = bc["cost_bps"] / 1e4
-    recs, ics, quint, style = [], [], [], []
+    recs, ics, quint, style, panel = [], [], [], [], []
     w_prev = pd.Series(dtype=float)
     w_prev_un = pd.Series(dtype=float)
     gate_rows = []
@@ -71,6 +71,7 @@ def run_backtest(data: Data, cfg: dict, progress: bool = True) -> dict:
         snap = run_snapshot(data, d0, cfg, w_prev if not w_prev.empty else None)
         comp = snap.scores["composite"].dropna()
         universe = comp.index
+        panel.append(snap.scores.loc[universe, ["composite", "quality", "value", "momentum"]].assign(date=d0))
         r = forward_returns(data.close, d0, d1, universe.union(snap.weights.index).union(snap.weights_ungated.index))
         ru = r.reindex(universe)
 
@@ -165,4 +166,5 @@ def run_backtest(data: Data, cfg: dict, progress: bool = True) -> dict:
         "style_factors": pd.DataFrame(style).set_index("date"),
         "gate_log": gate,
         "summary": summary,
+        "score_panel": pd.concat(panel).rename_axis("ticker").reset_index() if panel else pd.DataFrame(),
     }
