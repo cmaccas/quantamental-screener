@@ -1,0 +1,516 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quantamental Screener</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&display=swap">
+<style>
+/* VOICE work: a PM's research desk, financial-newspaper graphics standard
+   IDEA a portfolio construction sheet: the screen, the sized book and the evidence, on one page
+   PICTURE the live book: holdings as weight vs risk-contribution rows that resize as the controls move
+   COLOUR white / concrete planes / black ink; blue = portfolio, orange = comparison, safety yellow only on the data badge
+   TYPE Hanken Grotesk throughout, tabular figures in columns
+   LAYOUT finding + key figures band; tabs; controls column left of the book on laptop, stacked on phone */
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#1a1a19);--ink:light-dark(#141413,#ececea);--muted:light-dark(#5f5f5b,#a5a5a0);
+--plane:light-dark(#ecece8,#262624);--plane2:light-dark(#d8d8d4,#33332f);--rule:light-dark(#e2e2de,#34342f);
+--s1:light-dark(#257de0,#338ced);--s2:light-dark(#f47230,#e76624);--s3:light-dark(#00a383,#00a888);
+--neg:light-dark(#d93a3b,#eb6263);--warn:#f18a59;--hl:#ffe600}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Hanken Grotesk",system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip}
+.wrap{max-width:1240px;margin:0 auto;padding:0 max(4vw,16px)}
+header{background:var(--plane);border-bottom:1px solid var(--plane2)}
+.top{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;padding-top:18px;font-size:14px;color:var(--muted)}
+.badge{background:var(--hl);color:#141413;font-weight:700;padding:3px 9px;border-radius:3px;font-size:13px}
+.badge.live{background:var(--ink);color:var(--bg)}
+.top .sp{flex:1}
+h1{font-size:clamp(28px,3.6vw,44px);line-height:1.08;letter-spacing:-.02em;font-weight:600;margin:14px 0 6px;text-wrap:balance;max-width:28ch}
+.sub{color:var(--muted);margin:0 0 18px;max-width:75ch}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(9.5em,1fr));gap:1px;background:var(--plane2);border:1px solid var(--plane2);margin-bottom:22px}
+.kpi{background:var(--bg);padding:12px 14px}
+.kpi b{display:block;font-size:clamp(22px,2.4vw,30px);font-weight:600;letter-spacing:-.01em;font-variant-numeric:tabular-nums;white-space:nowrap}
+.kpi span{font-size:13px;color:var(--muted)}
+nav{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--rule)}
+nav .wrap{display:flex;gap:4px;overflow-x:auto}
+nav a{flex:none;padding:13px 12px;color:var(--muted);text-decoration:none;font-weight:500;border-bottom:3px solid transparent}
+nav a[aria-current]{color:var(--ink);border-color:var(--ink)}
+nav a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--s1);outline-offset:2px}
+section{display:none;padding:24px 0 56px}section.on{display:block}
+h2{font-size:22px;line-height:1.2;letter-spacing:-.01em;margin:0 0 6px;font-weight:600}
+h3{font-size:16px;margin:0 0 8px;font-weight:600}
+.lead{color:var(--muted);margin:0 0 18px;max-width:75ch}
+.grid2{display:grid;grid-template-columns:300px minmax(0,1fr);gap:28px;align-items:start}
+.cols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:28px}
+.panel{background:var(--plane);border:1px solid var(--plane2);border-radius:6px;padding:16px}
+.ctl{margin-bottom:14px}
+.ctl label{display:flex;justify-content:space-between;font-size:14px;font-weight:500;margin-bottom:2px}
+.ctl output{font-variant-numeric:tabular-nums;color:var(--muted)}
+input[type=range]{width:100%;height:32px;accent-color:var(--ink);margin:0}
+.chk{display:flex;gap:10px;align-items:flex-start;font-size:14px;margin:8px 0 14px}
+.chk input{width:20px;height:20px;margin:1px 0 0;accent-color:var(--ink);flex:none}
+button,.btn{font:inherit;font-size:14px;font-weight:600;min-height:40px;padding:8px 14px;border:1px solid var(--ink);background:var(--bg);color:var(--ink);border-radius:4px;cursor:pointer}
+button:hover{background:var(--plane2)}
+input[type=search],select,textarea{font:inherit;font-size:16px;padding:8px 10px;border:1px solid var(--plane2);border-radius:4px;background:var(--bg);color:var(--ink);min-height:42px}
+.note{font-size:13px;color:var(--muted)}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(6.5em,1fr));gap:10px 18px;margin:0 0 18px}
+.stats div{border-top:2px solid var(--ink);padding-top:6px}
+.stats b{display:block;font-size:22px;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
+.stats span{font-size:13px;color:var(--muted)}
+.book{width:100%;border-collapse:collapse;font-size:14px}
+.book th{font-size:13px;font-weight:500;color:var(--muted);text-align:left;padding:6px 6px;border-bottom:1px solid var(--ink)}
+.book td{padding:5px 6px;border-bottom:1px solid var(--rule);vertical-align:middle}
+.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.tk{font-weight:600;white-space:nowrap}
+.nm{color:var(--muted);font-size:13px;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:22ch}
+.barcell{width:34%}
+.bars{position:relative;height:18px}
+.bars i{position:absolute;left:0;height:7px;border-radius:0 3px 3px 0}
+.bars i.w{top:1px;background:var(--s1)}.bars i.r{top:10px;background:var(--s2)}
+.legend{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:13px;color:var(--muted);margin:6px 0 10px}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:2px;margin-right:6px;vertical-align:-1px}
+.legend i.ln{height:3px;vertical-align:3px;border-radius:0}
+.secrow{display:grid;grid-template-columns:minmax(7em,11em) minmax(0,1fr) 4.5em;gap:10px;align-items:center;font-size:14px;padding:4px 0}
+.secbar{position:relative;height:20px;background:var(--plane)}
+.secbar i{position:absolute;top:0;height:9px;left:0;background:var(--s1);border-radius:0 3px 3px 0}
+.secbar u{position:absolute;bottom:0;height:9px;left:0;background:var(--muted);opacity:.55;border-radius:0 3px 3px 0}
+.secbar s{position:absolute;top:-2px;bottom:-2px;width:2px;background:var(--ink)}
+.scroll{overflow-x:auto}
+.tbl{width:100%;border-collapse:collapse;font-size:14px}
+.tbl th{font-size:13px;font-weight:500;color:var(--muted);text-align:left;padding:8px 6px;border-bottom:1px solid var(--ink);white-space:nowrap;cursor:pointer;user-select:none}
+.tbl th[aria-sort]::after{content:" ↓"}.tbl th[aria-sort=ascending]::after{content:" ↑"}
+.tbl td{padding:7px 6px;border-bottom:1px solid var(--rule)}
+.tbl tbody tr{cursor:pointer}.tbl tbody tr:hover,.tbl tbody tr.sel{background:var(--plane)}
+.flag{display:inline-flex;align-items:center;gap:4px;font-size:12px;font-weight:600;color:var(--ink);white-space:nowrap}
+.flag::before{content:"!";display:inline-grid;place-items:center;width:16px;height:16px;border-radius:50%;background:var(--warn);color:#141413;font-size:11px}
+.held{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--s1);margin-left:6px}
+.filters{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:12px;align-items:center}
+.filters input[type=search]{flex:1 1 220px}
+.detail{position:sticky;top:64px}
+.zrow{display:grid;grid-template-columns:9.5em minmax(0,1fr) 3.4em;gap:8px;align-items:center;font-size:14px;padding:3px 0}
+.zbar{position:relative;height:14px;background:var(--bg);border:1px solid var(--rule)}
+.zbar s{position:absolute;left:50%;top:-3px;bottom:-3px;width:1px;background:var(--muted)}
+.zbar i{position:absolute;top:2px;bottom:2px;border-radius:2px}
+.fig{position:relative;min-height:320px}.fig.sm{min-height:200px}
+.fig>svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+svg text{font:13px "Hanken Grotesk",system-ui,sans-serif;fill:var(--muted)}
+.tip{position:absolute;pointer-events:none;background:var(--bg);border:1px solid var(--plane2);border-radius:4px;padding:8px 10px;font-size:13px;box-shadow:0 2px 8px rgb(0 0 0/.12);display:none;z-index:3;white-space:nowrap}
+.tip b{display:block;margin-bottom:2px}
+.qbars .secrow{grid-template-columns:5.5em minmax(0,1fr) 4.5em}
+.callout{border-left:3px solid var(--ink);padding:4px 0 4px 14px;margin:0 0 18px;max-width:80ch}
+details{margin-top:18px}summary{cursor:pointer;font-weight:600}
+textarea{width:100%;min-height:72px}
+.method li{margin-bottom:8px;max-width:80ch}
+.empty{padding:24px;text-align:center;color:var(--muted)}
+.err{background:var(--plane);border:1px solid var(--neg);padding:14px;border-radius:6px;margin:16px 0}
+@media(max-width:900px){.grid2{grid-template-columns:minmax(0,1fr)}#controls{order:2}.cols{grid-template-columns:minmax(0,1fr)}.detail{position:static}}
+@media(max-width:600px){.nm{max-width:14ch}.barcell{width:28%}.secrow{grid-template-columns:7em minmax(0,1fr) 4em}.book .hide-s,.tbl .hide-s{display:none}h1{max-width:none}}
+@media(prefers-reduced-motion:no-preference){.bars i,.secbar i,.secbar u{transition:width .25s ease}}
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <div class="top"><span id="badge" class="badge">Loading</span><span id="asof"></span><span class="sp"></span>
+      <label class="btn" for="file" style="display:inline-flex;align-items:center">Load pipeline output<input id="file" type="file" accept=".json,application/json" hidden></label></div>
+    <h1 id="title">Quantamental Screener</h1>
+    <p class="sub" id="sub">Point-in-time fundamentals, sector-neutral scoring and risk-aware sizing.</p>
+    <div class="kpis" id="kpis"></div>
+  </div>
+</header>
+<nav aria-label="Views"><div class="wrap" id="tabs">
+  <a href="#portfolio">Portfolio</a><a href="#screen">Screen</a><a href="#backtest">Backtest</a><a href="#attribution">Attribution</a><a href="#journal">Journal</a><a href="#method">Method</a>
+</div></nav>
+<main class="wrap">
+  <div id="msg"></div>
+
+  <section id="v-portfolio">
+    <div class="grid2">
+      <form class="panel" id="controls" autocomplete="off">
+        <h3>Construction</h3>
+        <div class="ctl"><label for="wq">Quality weight <output id="o-wq"></output></label><input id="wq" type="range" min="0" max="100" step="5"></div>
+        <div class="ctl"><label for="wv">Value weight <output id="o-wv"></output></label><input id="wv" type="range" min="0" max="100" step="5"></div>
+        <div class="ctl"><label for="wm">Momentum weight <output id="o-wm"></output></label><input id="wm" type="range" min="0" max="100" step="5"></div>
+        <div class="ctl"><label for="topn">Names held <output id="o-topn"></output></label><input id="topn" type="range" min="10" max="60" step="1"></div>
+        <div class="ctl"><label for="cap">Max position <output id="o-cap"></output></label><input id="cap" type="range" min="2" max="10" step="0.5"></div>
+        <div class="ctl"><label for="band">Sector cap: benchmark + <output id="o-band"></output></label><input id="band" type="range" min="2" max="30" step="1"></div>
+        <div class="ctl"><label for="gamma">Conviction exponent γ <output id="o-gamma"></output></label><input id="gamma" type="range" min="0" max="2" step="0.1"></div>
+        <label class="chk"><input id="gate" type="checkbox"><span>Apply gatekeeper: drop names with <span id="gate-n">2</span>+ red flags and honour manual overrides</span></label>
+        <button type="button" id="reset">Reset to pipeline settings</button>
+        <p class="note" style="margin-bottom:0">Weights are w ∝ score<sup>γ</sup> / volatility, then capped. The browser re-sizes with a fast approximation of the pipeline's constrained solver.</p>
+      </form>
+      <div>
+        <div class="stats" id="pstats"></div>
+        <div class="cols">
+          <div>
+            <h3 id="book-h">Holdings</h3>
+            <div class="legend"><span><i style="background:var(--s1)"></i>Weight</span><span><i style="background:var(--s2)"></i>Share of portfolio risk</span></div>
+            <div class="scroll"><table class="book"><thead><tr><th>Name</th><th class="hide-s">Score</th><th class="num">Weight</th><th class="barcell"></th><th class="num">Risk</th></tr></thead><tbody id="book"></tbody></table></div>
+          </div>
+          <div>
+            <h3>Sector weights vs benchmark</h3>
+            <div class="legend"><span><i style="background:var(--s1)"></i>Portfolio</span><span><i style="background:var(--muted);opacity:.55"></i>Benchmark</span><span><i style="background:var(--ink);width:2px"></i>Cap</span></div>
+            <div id="sectors"></div>
+            <p class="note" id="sec-note"></p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="v-screen">
+    <h2>Ranked universe</h2>
+    <p class="lead">Composite = weighted pillars of sector-neutral z-scores (shrunk toward the universe for small sectors). Click a row for the breakdown. Blue dot = in the current book.</p>
+    <div class="grid2" style="grid-template-columns:minmax(0,1fr) 340px">
+      <div>
+        <div class="filters"><input id="q" type="search" placeholder="Search ticker or name" aria-label="Search"><select id="sec" aria-label="Sector"></select><label class="chk" style="margin:0"><input id="flagged" type="checkbox"><span>Flagged only</span></label></div>
+        <div class="scroll"><table class="tbl" id="screen-t"><thead><tr>
+          <th data-k="rank">#</th><th data-k="t">Ticker</th><th data-k="s" class="hide-s">Sector</th><th data-k="comp" class="num">Score</th><th data-k="Q" class="num">Qual</th><th data-k="V" class="num">Value</th><th data-k="M" class="num">Mom</th><th data-k="vol" class="num hide-s">Vol</th><th data-k="nf">Flags</th></tr></thead><tbody></tbody></table></div>
+        <p class="note" id="screen-count"></p>
+      </div>
+      <aside class="panel detail" id="detail"><p class="empty">Select a company to see its factor breakdown.</p></aside>
+    </div>
+  </section>
+
+  <section id="v-backtest">
+    <h2 id="bt-h">Backtest</h2>
+    <p class="lead" id="bt-lead"></p>
+    <div class="stats" id="bstats"></div>
+    <h3>Growth of $1</h3>
+    <div class="legend" id="bt-legend"></div>
+    <div class="fig" id="f-wealth"></div>
+    <div class="cols" style="margin-top:28px">
+      <div><h3>Drawdown</h3><div class="fig sm" id="f-dd"></div></div>
+      <div><h3>Annual return by score quintile</h3><p class="note" style="margin-top:0">Equal-weighted, whole universe, rebalanced monthly. A working signal steps up from Q1 to Q5.</p><div class="qbars" id="quint"></div></div>
+    </div>
+    <div class="cols" style="margin-top:28px">
+      <div><h3>Information coefficient, rolling 12 months</h3><p class="note" style="margin-top:0">Rank correlation between scores and next-month returns. Real equity signals live around 0.02–0.05.</p><div class="fig sm" id="f-ic"></div></div>
+      <div><h3>Summary</h3><div class="scroll"><table class="tbl" id="bt-table" style="cursor:default"></table></div><p class="note" id="ic-note"></p><p class="note" id="gate-note"></p></div>
+    </div>
+  </section>
+
+  <section id="v-attribution">
+    <h2>Is it alpha, or factor exposure?</h2>
+    <p class="lead">Monthly portfolio excess returns regressed on factor returns with Newey-West (3-lag) t-statistics. |t| above about 2 is conventionally significant.</p>
+    <div id="attr"></div>
+  </section>
+
+  <section id="v-journal">
+    <h2>Decision journal</h2>
+    <p class="lead">Every discretionary call, with a date and a reason, so you can later measure whether your judgement added value. Manual overrides come from <code>overrides.csv</code> in the pipeline; notes you add here stay in this browser only.</p>
+    <div class="cols">
+      <div><h3>Gatekeeper removals and overrides</h3><div class="scroll"><table class="tbl" id="gate-t" style="cursor:default"></table></div></div>
+      <div>
+        <h3>Your notes</h3>
+        <form id="note-f" class="panel">
+          <div class="filters"><input id="n-t" type="search" placeholder="Ticker" aria-label="Ticker" style="flex:0 1 8em"><select id="n-a" aria-label="Action"><option>exclude</option><option>include</option><option>watch</option></select></div>
+          <textarea id="n-r" placeholder="Reason, e.g. receivables up 40% while revenue +8%; check 10-Q footnotes" aria-label="Reason"></textarea>
+          <div class="filters" style="margin:10px 0 0"><button type="submit">Add note</button><button type="button" id="copy">Copy as overrides.csv</button><span class="note" id="copied"></span></div>
+        </form>
+        <div class="scroll"><table class="tbl" id="notes-t" style="cursor:default;margin-top:12px"></table></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="v-method">
+    <h2>How the pipeline works</h2>
+    <div class="callout" id="caveats"></div>
+    <ol class="method">
+      <li><b>Point-in-time data.</b> Fundamentals come from SEC EDGAR XBRL filings, keyed by filing date. Each period keeps its first-reported value, so restatements never leak into the past. A filing becomes usable the day after it is filed.</li>
+      <li><b>Universe.</b> Minimum market cap and 63-day average dollar volume. Financials and real estate are excluded because ROIC, FCF yield and leverage don't describe banks, insurers or REITs.</li>
+      <li><b>Factors.</b> Quality: after-tax ROIC, accruals ((net income − operating cash flow) / assets), net debt / EBITDA. Value: FCF yield and EBIT yield on enterprise value. Momentum: 12-1 month price momentum and the year-on-year change in operating margin, which guards against value traps.</li>
+      <li><b>Scoring.</b> Winsorize at the 1st/99th percentile across the universe, then compute sector-neutral z-scores whose sector means and variances are shrunk toward the universe with weight n/(n+10). Missing metrics are never filled with zero: a pillar needs half its metrics, and a company needs quality and value scores to be ranked.</li>
+      <li><b>Gatekeeper.</b> Flags for receivables outgrowing revenue by 15 pts, share dilution above 3%, top-decile accruals, positive earnings with negative operating cash flow, and negative EBITDA. Two or more flags remove a name, and dated manual overrides sit on top. The backtest runs gated and ungated books side by side.</li>
+      <li><b>Sizing.</b> Score-tilted inverse volatility with an exact water-filling name cap, then a projection onto sector caps of benchmark weight + band. An optional mean-variance mode uses Ledoit-Wolf covariance, Grinold alphas (IC × vol × score) and a turnover cap.</li>
+      <li><b>Backtest.</b> Monthly walk-forward rebalancing with drifted weights between rebalances, turnover-based costs, and comparison against cap- and equal-weighted universe benchmarks. It also reports ICs, quintile spreads and attribution to Fama-French 5 + momentum.</li>
+    </ol>
+    <details><summary>Load data from your own pipeline run</summary>
+      <p class="note">Run <code>qscreen run --config config.toml</code>, then click “Load pipeline output” and choose <code>web/data/screener_output.json</code>. A deployed site reads that file automatically. Files are read in your browser and never uploaded.</p>
+    </details>
+  </section>
+</main>
+
+<script>
+{
+const $ = (s, r = document) => r.querySelector(s);
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const pct = (x, d = 1) => x == null || !isFinite(x) ? '–' : (Math.abs(x) < 5e-5 ? 0 : x * 100).toFixed(d) + '%';
+const spct = (x, d = 1) => x == null || !isFinite(x) ? '–' : (x > 0 ? '+' : '') + (x * 100).toFixed(d) + '%';
+const f2 = (x, d = 2) => x == null || !isFinite(x) ? '–' : (+x).toFixed(d);
+const bn = x => x == null ? '–' : x >= 1e12 ? '$' + (x / 1e12).toFixed(1) + 'T' : '$' + (x / 1e9).toFixed(1) + 'B';
+const store = { get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d } catch { return d } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)) } catch {} } };
+
+let D = null, book = { w: new Map(), rc: new Map(), vol: 0 };
+const st = { sortK: 'rank', sortAsc: true, sel: null, limit: 50 };
+const PILL = { quality: 'Q', value: 'V', momentum: 'M' };
+const MLAB = { roic: 'ROIC', accruals: 'Accruals', net_debt_ebitda: 'Net debt / EBITDA', fcf_yield: 'FCF yield', ebit_yield: 'EBIT yield', mom_12_1: 'Momentum 12-1', margin_chg: 'Margin change' };
+
+/* ---------- views ---------- */
+const VIEWS = ['portfolio', 'screen', 'backtest', 'attribution', 'journal', 'method'];
+function route() {
+  const v = VIEWS.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'portfolio';
+  VIEWS.forEach(n => $('#v-' + n).classList.toggle('on', n === v));
+  document.querySelectorAll('#tabs a').forEach(a => a.toggleAttribute('aria-current', a.getAttribute('href') === '#' + v));
+  if (v === 'backtest') requestAnimationFrame(drawCharts);
+}
+addEventListener('hashchange', route);
+
+/* ---------- sizing (mirrors qscreen.sizing) ---------- */
+function capWeights(raw, cap) {
+  const n = raw.length; const w = new Array(n).fill(0); let free = raw.map(r => r > 0), rem = 1;
+  for (let it = 0; it <= n; it++) {
+    const s = raw.reduce((a, r, i) => a + (free[i] ? r : 0), 0);
+    raw.forEach((r, i) => { if (free[i]) w[i] = r / s * rem });
+    let over = false;
+    w.forEach((x, i) => { if (free[i] && x > cap + 1e-12) { w[i] = cap; free[i] = false; over = true } });
+    if (!over) break;
+    rem = 1 - w.reduce((a, x, i) => a + (free[i] ? 0 : x), 0);
+  }
+  return w;
+}
+function sectorCaps(w, sec, cap, caps) {
+  for (let it = 0; it < 60; it++) {
+    const tot = {}; w.forEach((x, i) => tot[sec[i]] = (tot[sec[i]] || 0) + x);
+    const over = Object.keys(tot).filter(s => tot[s] > caps[s] + 1e-9);
+    if (!over.length) return w;
+    let excess = 0;
+    over.forEach(s => { const k = caps[s] / tot[s]; w.forEach((x, i) => { if (sec[i] === s) { excess += x * (1 - k); w[i] = x * k } }) });
+    const full = new Set(Object.keys(tot).filter(s => (tot[s] >= caps[s] - 1e-9) || over.includes(s)));
+    const room = w.map((x, i) => full.has(sec[i]) ? 0 : Math.max(cap - x, 0));
+    const base = w.map((x, i) => room[i] > 0 ? x : 0); const bs = base.reduce((a, b) => a + b, 0);
+    if (bs <= 0) return w;
+    w = w.map((x, i) => x + Math.min(room[i], excess * base[i] / bs));
+  }
+  const s = w.reduce((a, b) => a + b, 0); return w.map(x => x / s);
+}
+function ctl() { return { wq: +$('#wq').value / 100, wv: +$('#wv').value / 100, wm: +$('#wm').value / 100, topn: +$('#topn').value, cap: +$('#cap').value / 100, band: +$('#band').value / 100, gamma: +$('#gamma').value, gate: $('#gate').checked } }
+function composite(c) {
+  const raw = D.stocks.map(s => {
+    const p = s.p; if (p.quality == null || p.value == null) return null;
+    let num = 0, den = 0;
+    [['quality', c.wq], ['value', c.wv], ['momentum', c.wm]].forEach(([k, w]) => { if (p[k] != null && w > 0) { num += w * p[k]; den += w } });
+    return den > 0 ? num / den : null;
+  });
+  const v = raw.filter(x => x != null); const m = v.reduce((a, b) => a + b, 0) / v.length;
+  const sd = Math.sqrt(v.reduce((a, b) => a + (b - m) ** 2, 0) / (v.length - 1)) || 1;
+  D.stocks.forEach((s, i) => s.c = raw[i] == null ? null : (raw[i] - m) / sd);
+}
+function construct() {
+  const c = ctl(); composite(c);
+  const ranked = D.stocks.filter(s => s.c != null).sort((a, b) => b.c - a.c);
+  const elig = ranked.filter(s => !c.gate || !s.removed);  // pipeline already applied auto flags + manual overrides
+  const chosen = elig.slice(0, c.topn); const cap = Math.max(c.cap, 1 / chosen.length);
+  const raw = chosen.map(s => Math.max(s.c, 0.01) ** c.gamma / Math.max(s.vol, 0.05));
+  let w = capWeights(raw, cap);
+  const caps = {}; chosen.forEach(s => caps[s.s] = Math.min(1, (D.bench_sector[s.s] || 0) + c.band));
+  w = sectorCaps(w, chosen.map(s => s.s), cap, caps);
+  // risk: Sigma = B B' + diag(d)
+  const K = chosen[0]?.b.length || 0; const f = new Array(K).fill(0);
+  chosen.forEach((s, i) => s.b.forEach((b, k) => f[k] += b * w[i]));
+  const sw = chosen.map((s, i) => s.b.reduce((a, b, k) => a + b * f[k], 0) + s.d * w[i]);
+  const varp = w.reduce((a, x, i) => a + x * sw[i], 0);
+  book = { list: chosen, w: new Map(chosen.map((s, i) => [s.t, w[i]])), rc: new Map(chosen.map((s, i) => [s.t, w[i] * sw[i] / varp])), vol: Math.sqrt(varp), caps, c, nElig: ranked.length, removed: ranked.length - elig.length };
+}
+
+/* ---------- portfolio view ---------- */
+function renderPortfolio() {
+  construct();
+  const c = book.c, items = book.list.map(s => ({ s, w: book.w.get(s.t), r: book.rc.get(s.t) })).sort((a, b) => b.w - a.w);
+  const maxBar = Math.max(...items.map(x => Math.max(x.w, x.r)), 0.01);
+  const effN = 1 / items.reduce((a, x) => a + x.w ** 2, 0);
+  const top5r = [...items].sort((a, b) => b.r - a.r).slice(0, 5).reduce((a, x) => a + x.r, 0);
+  const wavg = k => items.reduce((a, x) => a + x.w * (x.s.p[k] ?? 0), 0);
+  $('#pstats').innerHTML = [
+    [pct(book.vol), 'Ex-ante volatility'], [effN.toFixed(1), 'Effective names'], [pct(top5r, 0), 'Risk from top 5'],
+    [f2(wavg('quality')), 'Avg quality z'], [f2(wavg('value')), 'Avg value z'], [book.removed, 'Removed by gate']
+  ].map(([v, l]) => `<div><b>${esc(v)}</b><span>${esc(l)}</span></div>`).join('');
+  $('#book-h').textContent = `Holdings (${items.length})`;
+  $('#book').innerHTML = items.map(({ s, w, r }) => `<tr><td><span class="tk">${esc(s.t)}</span>${s.flags.length ? ` <span class="flag" title="${esc(s.flags.map(k => D.flag_labels[k]).join('; '))}">${s.flags.length}</span>` : ''}<span class="nm">${esc(s.n)}</span></td>
+    <td class="num hide-s">${f2(s.c)}</td><td class="num">${pct(w)}</td>
+    <td class="barcell"><div class="bars"><i class="w" style="width:${w / maxBar * 100}%"></i><i class="r" style="width:${Math.max(r, 0) / maxBar * 100}%"></i></div></td><td class="num">${pct(r)}</td></tr>`).join('');
+  const sw = {}; items.forEach(x => sw[x.s.s] = (sw[x.s.s] || 0) + x.w);
+  const secs = Object.keys({ ...D.bench_sector, ...sw }).sort((a, b) => (sw[b] || 0) - (sw[a] || 0) || (D.bench_sector[b] || 0) - (D.bench_sector[a] || 0));
+  const mx = Math.max(...secs.map(s => Math.max(sw[s] || 0, D.bench_sector[s] || 0, book.caps[s] || 0)), 0.05);
+  $('#sectors').innerHTML = secs.map(s => `<div class="secrow"><span>${esc(s)}</span><div class="secbar" title="Portfolio ${pct(sw[s] || 0)} · Benchmark ${pct(D.bench_sector[s] || 0)}"><i style="width:${(sw[s] || 0) / mx * 100}%"></i><u style="width:${(D.bench_sector[s] || 0) / mx * 100}%"></u>${book.caps[s] != null ? `<s style="left:${Math.min(book.caps[s] / mx, 1) * 100}%"></s>` : ''}</div><span class="num">${pct(sw[s] || 0)}</span></div>`).join('');
+  const under = secs.filter(s => (D.bench_sector[s] || 0) - (sw[s] || 0) > 0.10);
+  $('#sec-note').textContent = under.length ? `Largest underweight: ${under[0]} (${spct((sw[under[0]] || 0) - D.bench_sector[under[0]])} vs benchmark). Caps limit overweights only, so a value tilt can still leave large underweights.` : 'Sector weights are within 10 pts of the benchmark.';
+  ['wq', 'wv', 'wm'].forEach(k => $('#o-' + k).textContent = Math.round(c[k] * 100) + '%');
+  $('#o-topn').textContent = c.topn; $('#o-cap').textContent = pct(c.cap, 1); $('#o-band').textContent = Math.round(c.band * 100) + ' pts'; $('#o-gamma').textContent = c.gamma.toFixed(1);
+  store.set('qs-ctl', c);
+  renderScreen(); renderHeader();
+}
+
+/* ---------- screen view ---------- */
+function renderScreen() {
+  const q = $('#q').value.trim().toLowerCase(), sec = $('#sec').value, fl = $('#flagged').checked;
+  let rows = D.stocks.filter(s => s.c != null && (!q || s.t.toLowerCase().includes(q) || s.n.toLowerCase().includes(q)) && (!sec || s.s === sec) && (!fl || s.flags.length));
+  const ranked = D.stocks.filter(s => s.c != null).sort((a, b) => b.c - a.c); ranked.forEach((s, i) => s.r = i + 1);
+  const key = { rank: s => s.r, t: s => s.t, s: s => s.s, comp: s => s.c, Q: s => s.p.quality ?? -9, V: s => s.p.value ?? -9, M: s => s.p.momentum ?? -9, vol: s => s.vol, nf: s => s.flags.length }[st.sortK];
+  rows.sort((a, b) => { const x = key(a), y = key(b); return (x < y ? -1 : x > y ? 1 : 0) * (st.sortAsc ? 1 : -1) });
+  document.querySelectorAll('#screen-t th').forEach(th => th.dataset.k === st.sortK ? th.setAttribute('aria-sort', st.sortAsc ? 'ascending' : 'descending') : th.removeAttribute('aria-sort'));
+  const zc = v => v == null ? '–' : `<span style="color:${v >= 0 ? 'var(--ink)' : 'var(--neg)'}">${f2(v)}</span>`;
+  const shown = rows.slice(0, st.limit);
+  $('#screen-t tbody').innerHTML = shown.map(s => `<tr data-t="${esc(s.t)}" class="${st.sel === s.t ? 'sel' : ''}"><td class="num">${s.r}</td><td><span class="tk">${esc(s.t)}</span>${book.w.has(s.t) ? '<span class="held" title="In book"></span>' : ''}<span class="nm">${esc(s.n)}</span></td><td class="hide-s">${esc(s.s)}</td><td class="num"><b>${f2(s.c)}</b></td><td class="num">${zc(s.p.quality)}</td><td class="num">${zc(s.p.value)}</td><td class="num">${zc(s.p.momentum)}</td><td class="num hide-s">${pct(s.vol, 0)}</td><td>${s.flags.length ? `<span class="flag">${s.flags.length}</span>` : ''}</td></tr>`).join('') || '<tr><td colspan="9" class="empty">No companies match.</td></tr>';
+  $('#screen-count').innerHTML = `Showing ${shown.length} of ${rows.length} matching (${ranked.length} ranked)` + (rows.length > shown.length ? ' <button type="button" id="more">Show 50 more</button>' : '');
+  if (st.sel) renderDetail(st.sel);
+}
+function renderDetail(t) {
+  const s = D.stocks.find(x => x.t === t); if (!s) return;
+  const peers = D.stocks.filter(x => x.s === s.s && x.c != null).sort((a, b) => b.c - a.c);
+  const rowsZ = Object.keys(MLAB).map(m => { const z = s.z[m]; const w = z == null ? 0 : Math.min(Math.abs(z), 3) / 3 * 50;
+    return `<div class="zrow"><span>${MLAB[m]}</span><div class="zbar"><s></s>${z == null ? '' : `<i style="${z >= 0 ? 'left:50%' : `left:${50 - w}%`};width:${w}%;background:${z >= 0 ? 'var(--s1)' : 'var(--neg)'}"></i>`}</div><span class="num">${f2(z)}</span></div>` }).join('');
+  const r = s.raw; const kv = [['ROIC', pct(r.roic)], ['Accruals / assets', pct(r.accruals)], ['Net debt / EBITDA', f2(r.net_debt_ebitda, 1) + '×'], ['FCF yield', pct(r.fcf_yield)], ['EBIT yield', pct(r.ebit_yield)], ['Momentum 12-1', spct(r.mom_12_1)], ['Margin change', spct(r.margin_chg)], ['Revenue growth', spct(r.rev_growth)], ['Receivables growth', spct(r.rec_growth)], ['Share count change', spct(r.share_growth)], ['Market cap', bn(s.mcap)], ['Volatility', pct(s.vol, 0)]];
+  $('#detail').innerHTML = `<h3 style="font-size:20px;margin-bottom:0">${esc(s.t)} <span style="font-weight:400">${esc(s.n)}</span></h3>
+    <p class="note" style="margin:2px 0 12px">${esc(s.s)} · #${peers.indexOf(s) + 1} of ${peers.length} in sector · #${s.r} overall${book.w.has(s.t) ? ` · held at ${pct(book.w.get(s.t))}` : ''}</p>
+    <div class="stats" style="grid-template-columns:repeat(4,minmax(0,1fr))">${[['Score', s.c], ['Quality', s.p.quality], ['Value', s.p.value], ['Mom', s.p.momentum]].map(([l, v]) => `<div><b>${f2(v)}</b><span>${l}</span></div>`).join('')}</div>
+    <h3>Sector-neutral z-scores</h3>${rowsZ}
+    ${s.flags.length ? `<h3 style="margin-top:14px">Red flags</h3>${s.flags.map(k => `<div class="flag" style="margin:3px 0;white-space:normal">${esc(D.flag_labels[k])}</div>`).join('')}` : ''}
+    ${s.removed ? `<p class="note">Gatekeeper: ${esc(s.removed)}</p>` : ''}
+    <h3 style="margin-top:14px">Fundamentals (TTM, point-in-time)</h3>
+    <table class="tbl" style="cursor:default">${kv.map(([k, v]) => `<tr><td>${k}</td><td class="num">${esc(v)}</td></tr>`).join('')}</table>`;
+}
+
+/* ---------- charts ---------- */
+function lineChart(el, dates, series, opt = {}) {
+  el.innerHTML = '<svg></svg><div class="tip"></div>';
+  const svg = el.firstChild, tip = el.lastChild;
+  const draw = () => {
+    const W = el.clientWidth, H = el.clientHeight; if (!W) return;
+    const m = { l: 48, r: 14, t: 10, b: 26 };
+    const all = series.flatMap(s => s.v).filter(isFinite);
+    let lo = opt.min ?? Math.min(...all), hi = opt.max ?? Math.max(...all);
+    if (opt.zero) { lo = Math.min(lo, 0); hi = Math.max(hi, 0) }
+    const pad = (hi - lo) * 0.06 || 0.1; lo = opt.min ?? lo - (opt.zero && lo === 0 ? 0 : pad); hi += pad;
+    const x = i => m.l + i / (dates.length - 1) * (W - m.l - m.r), y = v => m.t + (hi - v) / (hi - lo) * (H - m.t - m.b);
+    const ticks = []; const step = niceStep((hi - lo) / 4); for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) ticks.push(v);
+    const yrs = []; let last = ''; dates.forEach((d, i) => { const yy = d.slice(0, 4); if (yy !== last && d.slice(5, 7) === '01') { yrs.push([i, yy]); last = yy } });
+    const every = W < 520 ? 2 : 1;
+    let h = ticks.map(v => `<line x1="${m.l}" x2="${W - m.r}" y1="${y(v)}" y2="${y(v)}" stroke="var(--rule)"/><text x="${m.l - 6}" y="${y(v) + 4}" text-anchor="end">${opt.fmt(v)}</text>`).join('');
+    if (opt.base != null) h += `<line x1="${m.l}" x2="${W - m.r}" y1="${y(opt.base)}" y2="${y(opt.base)}" stroke="var(--muted)"/>`;
+    h += yrs.filter((_, k) => k % every === 0).map(([i, yy]) => `<text x="${x(i)}" y="${H - 6}" text-anchor="middle">${yy}</text>`).join('');
+    series.forEach(s => {
+      const pts = s.v.map((v, i) => isFinite(v) ? `${x(i).toFixed(1)},${y(v).toFixed(1)}` : null).filter(Boolean);
+      const f0 = s.v.findIndex(v => isFinite(v));
+      if (s.area) h += `<path d="M${x(f0)},${y(0)} L${pts.join(' L')} L${x(s.v.length - 1)},${y(0)} Z" fill="${s.c}" opacity=".18"/>`;
+      h += `<polyline points="${pts.join(' ')}" fill="none" stroke="${s.c}" stroke-width="2" ${s.dash ? 'stroke-dasharray="5 4"' : ''} stroke-linejoin="round"/>`;
+    });
+    h += `<line id="xh" y1="${m.t}" y2="${H - m.b}" stroke="var(--ink)" opacity="0"/><rect x="${m.l}" y="0" width="${W - m.l - m.r}" height="${H}" fill="transparent" id="hit"/>`;
+    svg.innerHTML = h;
+    const hit = svg.querySelector('#hit'), xh = svg.querySelector('#xh');
+    const move = e => {
+      const bx = svg.getBoundingClientRect(); const px = (e.touches ? e.touches[0].clientX : e.clientX) - bx.left;
+      const i = Math.max(0, Math.min(dates.length - 1, Math.round((px - m.l) / (W - m.l - m.r) * (dates.length - 1))));
+      xh.setAttribute('x1', x(i)); xh.setAttribute('x2', x(i)); xh.setAttribute('opacity', .35);
+      tip.innerHTML = `<b>${esc(dates[i])}</b>` + series.map(s => `<div><span class="legend" style="display:inline;margin:0"><i class="ln" style="background:${s.c}"></i></span>${esc(s.n)}: ${opt.fmt(s.v[i], true)}</div>`).join('');
+      tip.style.display = 'block'; const tw = tip.offsetWidth; tip.style.left = Math.min(Math.max(x(i) + 12, 0), W - tw) + 'px'; tip.style.top = m.t + 'px';
+    };
+    hit.addEventListener('mousemove', move); hit.addEventListener('touchmove', move, { passive: true });
+    hit.addEventListener('mouseleave', () => { tip.style.display = 'none'; xh.setAttribute('opacity', 0) });
+  };
+  if (el._ro) el._ro.disconnect(); el._ro = new ResizeObserver(draw); el._ro.observe(el); draw();
+}
+function niceStep(raw) { const p = 10 ** Math.floor(Math.log10(raw || 1)); const n = raw / p; return (n < 1.5 ? 1 : n < 3.5 ? 2 : n < 7.5 ? 5 : 10) * p }
+const cum = r => { let w = 1; return r.map(x => w *= 1 + (x || 0)) };
+const dd = r => { let w = 1, pk = 1; return r.map(x => { w *= 1 + (x || 0); pk = Math.max(pk, w); return w / pk - 1 }) };
+function drawCharts() {
+  const B = D?.backtest; if (!B || !$('#v-backtest').classList.contains('on')) return;
+  const ser = [{ n: 'Cap-weighted universe', v: cum(B.bench_cw), c: 'var(--muted)' }, { n: 'Ungated book', v: cum(B.port_ungated), c: 'var(--s2)', dash: 1 }, { n: 'Portfolio (gated, net of costs)', v: cum(B.port), c: 'var(--s1)' }];
+  $('#bt-legend').innerHTML = ser.map(s => `<span><i class="ln" style="background:${s.c}"></i>${esc(s.n)}</span>`).join('');
+  lineChart($('#f-wealth'), B.dates, ser, { fmt: (v, t) => '$' + (+v).toFixed(2), base: 1 });
+  lineChart($('#f-dd'), B.dates, [{ n: 'Portfolio', v: dd(B.port), c: 'var(--s1)' }, { n: 'Cap-weighted universe', v: dd(B.bench_cw), c: 'var(--muted)' }], { fmt: v => pct(v, 0), max: 0, zero: 1 });
+  const ic = B.ic.composite, roll = ic.map((_, i) => i < 11 ? NaN : ic.slice(i - 11, i + 1).reduce((a, b) => a + (b || 0), 0) / 12);
+  lineChart($('#f-ic'), B.dates, [{ n: '12-month mean IC', v: roll, c: 'var(--s1)', area: 1 }], { fmt: (v, t) => f2(v, t ? 3 : 2), zero: 1, base: 0 });
+}
+function renderBacktest() {
+  const B = D.backtest; if (!B) { $('#v-backtest').innerHTML = '<p class="empty">This output was generated without a backtest.</p>'; return }
+  const S = B.summary, P = S.portfolio, BM = S.benchmark_cw;
+  $('#bt-h').textContent = `${S.portfolio.months} monthly rebalances, ${B.dates[0].slice(0, 7)} to ${B.dates.at(-1).slice(0, 7)}`;
+  $('#bt-lead').textContent = `Net of ${D.meta.config?.backtest?.cost_bps ?? 10} bps one-way costs. Benchmark is the cap-weighted eligible universe.`;
+  $('#bstats').innerHTML = [[pct(P.cagr), 'Portfolio CAGR'], [pct(BM.cagr), 'Benchmark CAGR'], [f2(P.info_ratio), 'Information ratio'], [pct(P.tracking_error), 'Tracking error'], [pct(P.max_drawdown, 0), 'Max drawdown'], [pct(S.avg_turnover, 0), 'Monthly turnover']].map(([v, l]) => `<div><b>${esc(v)}</b><span>${l}</span></div>`).join('');
+  const q = S.quintile_ann, qm = Math.max(...Object.values(q).map(Math.abs), 0.01);
+  $('#quint').innerHTML = [1, 2, 3, 4, 5].map(k => { const v = q[k]; return `<div class="secrow"><span>Q${k}${k === 1 ? ' low' : k === 5 ? ' high' : ''}</span><div class="secbar"><i style="height:20px;width:${Math.max(v, 0) / qm * 100}%;background:${k === 5 ? 'var(--s1)' : 'var(--plane2)'};${v < 0 ? 'background:var(--neg)' : ''}"></i></div><span class="num">${pct(v)}</span></div>` }).join('');
+  const cols = [['Portfolio', S.portfolio], ['Gross', S.portfolio_gross], ['Ungated', S.portfolio_ungated], ['Bench cap-wt', S.benchmark_cw], ['Bench eq-wt', S.benchmark_ew]];
+  const rows = [['CAGR', 'cagr', pct], ['Volatility', 'vol', pct], ['Sharpe', 'sharpe', f2], ['Max drawdown', 'max_drawdown', pct], ['Active return', 'active_return', spct], ['Info ratio', 'info_ratio', f2], ['Hit rate', 'hit_rate', v => pct(v, 0)]];
+  $('#bt-table').innerHTML = `<thead><tr><th></th>${cols.map(c => `<th class="num">${c[0]}</th>`).join('')}</tr></thead><tbody>${rows.map(([l, k, fm]) => `<tr><td style="white-space:nowrap">${l}</td>${cols.map(c => `<td class="num">${c[1][k] == null ? '–' : fm(c[1][k])}</td>`).join('')}</tr>`).join('')}</tbody>`;
+  $('#ic-note').textContent = `Mean IC ${f2(S.ic_mean, 3)} (t = ${f2(S.ic_t, 1)}), positive in ${pct(S.ic_hit, 0)} of months. By pillar: quality ${f2(S.pillar_ic.quality, 3)}, value ${f2(S.pillar_ic.value, 3)}, momentum ${f2(S.pillar_ic.momentum, 3)}. Sharpe uses a zero risk-free rate.`;
+  const G = S.gate; const diff = (S.portfolio.cagr ?? 0) - (S.portfolio_ungated.cagr ?? 0);
+  $('#gate-note').textContent = G.removed_count ? `The gatekeeper removed ${G.removed_count} would-be holdings over the test. They returned ${spct(G.removed_avg_fwd)} on average in the following month, against ${spct(G.port_avg_fwd)} for the book. Net effect on CAGR: ${spct(diff, 2)}.` : 'The gatekeeper removed no would-be holdings during the test.';
+}
+
+/* ---------- attribution ---------- */
+function renderAttribution() {
+  const A = D.attribution || [];
+  if (!A.length) { $('#attr').innerHTML = '<p class="empty">No attribution in this output.</p>'; return }
+  $('#attr').innerHTML = A.map(a => {
+    if (a.error) return `<div class="panel"><h3>${esc(a.label)}</h3><p class="note">${esc(a.error)}</p></div>`;
+    const sig = Math.abs(a.alpha_t) >= 2;
+    const mx = Math.max(...a.beta.map(Math.abs), 0.2);
+    return `<div style="margin-bottom:32px"><h3>${esc(a.label)}</h3>
+      <p class="callout">${sig ? `After controlling for these factors, the book shows ${spct(a.alpha_ann)} a year of unexplained return (t = ${f2(a.alpha_t, 1)}), which is statistically meaningful.` : `After controlling for these factors, the remaining alpha of ${spct(a.alpha_ann)} a year is not statistically distinguishable from zero (t = ${f2(a.alpha_t, 1)}). Most of the return is factor exposure.`} R² = ${f2(a.r2)} over ${a.n} months (${esc(a.start)} to ${esc(a.end)}).</p>
+      ${a.factors.map((f, i) => { const b = a.beta[i], w = Math.abs(b) / mx * 50; return `<div class="zrow" style="grid-template-columns:7em minmax(0,1fr) 9em"><span>${esc(f)}</span><div class="zbar"><s></s><i style="${b >= 0 ? 'left:50%' : `left:${50 - w}%`};width:${w}%;background:${Math.abs(a.t[i]) >= 2 ? (b >= 0 ? 'var(--s1)' : 'var(--neg)') : 'var(--plane2)'}"></i></div><span class="num">β ${f2(b)} · t ${f2(a.t[i], 1)}</span></div>` }).join('')}
+      <p class="note">Coloured bars are significant at |t| ≥ 2; grey bars are not.</p></div>`;
+  }).join('');
+}
+
+/* ---------- journal ---------- */
+function renderJournal() {
+  const log = D.backtest?.gate_log || [];
+  const man = D.stocks.filter(s => s.removed);
+  const rows = [...man.map(s => ({ date: D.meta.as_of, ticker: s.t, reason: s.removed, fwd: null })), ...log.slice().reverse().map(g => ({ date: g.date, ticker: g.ticker, reason: g.reason, fwd: g.fwd_return }))];
+  $('#gate-t').innerHTML = rows.length ? `<thead><tr><th>Date</th><th>Ticker</th><th>Reason</th><th class="num">Next month</th></tr></thead><tbody>${rows.map(r => `<tr><td style="white-space:nowrap">${esc(r.date)}</td><td class="tk">${esc(r.ticker)}</td><td>${esc(r.reason)}</td><td class="num">${r.fwd == null ? 'current' : spct(r.fwd)}</td></tr>`).join('')}</tbody>` : '<tr><td class="empty">No removals.</td></tr>';
+  renderNotes();
+}
+function renderNotes() {
+  const n = store.get('qs-notes', []);
+  $('#notes-t').innerHTML = n.length ? `<thead><tr><th>Date</th><th>Ticker</th><th>Action</th><th>Reason</th><th></th></tr></thead><tbody>${n.map((x, i) => `<tr><td style="white-space:nowrap">${esc(x.date)}</td><td class="tk">${esc(x.ticker)}</td><td>${esc(x.action)}</td><td>${esc(x.reason)}</td><td><button type="button" data-del="${i}" aria-label="Delete note" style="min-height:32px;padding:2px 8px">✕</button></td></tr>`).join('')}</tbody>` : '<tbody><tr><td class="empty">No notes yet. Add one when you override the screen.</td></tr></tbody>';
+}
+
+/* ---------- header ---------- */
+function renderHeader() {
+  const M = D.meta, S = D.backtest?.summary;
+  const demo = M.mode === 'demo';
+  $('#badge').textContent = demo ? 'Demo data' : 'Live data'; $('#badge').className = 'badge' + (demo ? '' : ' live');
+  $('#asof').textContent = `${M.universe_label} · as of ${M.as_of}`;
+  if (S && S.quintile_ann[5] != null) {
+    $('#title').textContent = `Top-quintile names returned ${pct(S.quintile_ann[5])} a year against ${pct(S.quintile_ann[1])} for the bottom`;
+    $('#sub').textContent = `The gated book beat the cap-weighted universe by ${spct(S.portfolio.active_return)} a year net of costs (information ratio ${f2(S.portfolio.info_ratio)}). ${demo ? 'Synthetic market, for illustration only.' : ''}`;
+  } else { $('#title').textContent = `${D.stocks.length} companies scored as of ${M.as_of}` }
+  const k = [[pct(book.vol), 'Book volatility (live)'], [book.list.length, 'Holdings'], [D.stocks.length, 'Companies ranked']];
+  if (S) k.unshift([f2(S.ic_mean, 3), 'Mean monthly IC'], [pct(S.portfolio.cagr), 'Backtest CAGR'], [pct(S.portfolio.max_drawdown, 0), 'Max drawdown']);
+  $('#kpis').innerHTML = k.map(([v, l]) => `<div class="kpi"><b>${esc(v)}</b><span>${esc(l)}</span></div>`).join('');
+  $('#caveats').innerHTML = (M.notes || []).map(n => `<p style="margin:0 0 6px">${esc(n)}</p>`).join('');
+  $('#gate-n').textContent = M.config?.gatekeeper?.exclude_if_flags_at_least ?? 2;
+}
+
+/* ---------- boot ---------- */
+function setControls(c) {
+  const P = D.meta.config?.portfolio || {}, W = D.meta.config?.scoring?.weights || {};
+  const d = { wq: W.quality ?? .45, wv: W.value ?? .35, wm: W.momentum ?? .2, topn: P.top_n ?? 30, cap: P.max_weight ?? .05, band: P.sector_band ?? .1, gamma: P.gamma ?? 1, gate: true, ...(c || {}) };
+  $('#wq').value = d.wq * 100; $('#wv').value = d.wv * 100; $('#wm').value = d.wm * 100; $('#topn').value = d.topn; $('#cap').value = d.cap * 100; $('#band').value = d.band * 100; $('#gamma').value = d.gamma; $('#gate').checked = d.gate;
+}
+function load(data) {
+  if (!data?.stocks?.length || !data.meta) throw new Error('This file is not screener output (no stocks/meta).');
+  D = data; $('#msg').innerHTML = '';
+  setControls(store.get('qs-ctl', null));
+  $('#sec').innerHTML = '<option value="">All sectors</option>' + [...new Set(D.stocks.map(s => s.s))].sort().map(s => `<option>${esc(s)}</option>`).join('');
+  renderPortfolio(); renderBacktest(); renderAttribution(); renderJournal(); route();
+}
+$('#controls').addEventListener('input', renderPortfolio);
+$('#reset').addEventListener('click', () => { setControls(null); renderPortfolio() });
+['#q', '#sec', '#flagged'].forEach(s => $(s).addEventListener('input', () => { st.limit = 50; renderScreen() }));
+$('#screen-count').addEventListener('click', e => { if (e.target.id === 'more') { st.limit += 50; renderScreen() } });
+$('#screen-t thead').addEventListener('click', e => { const k = e.target.closest('th')?.dataset.k; if (!k) return; st.sortAsc = st.sortK === k ? !st.sortAsc : ['rank', 't', 's'].includes(k); st.sortK = k; renderScreen() });
+$('#screen-t tbody').addEventListener('click', e => { const t = e.target.closest('tr')?.dataset.t; if (!t) return; st.sel = t; renderScreen() });
+$('#note-f').addEventListener('submit', e => { e.preventDefault(); const t = $('#n-t').value.trim().toUpperCase(), r = $('#n-r').value.trim(); if (!t || !r) return; const n = store.get('qs-notes', []); n.unshift({ date: new Date().toISOString().slice(0, 10), ticker: t, action: $('#n-a').value, reason: r }); store.set('qs-notes', n); $('#n-t').value = ''; $('#n-r').value = ''; renderNotes() });
+$('#notes-t').addEventListener('click', e => { const i = e.target.closest('[data-del]')?.dataset.del; if (i == null) return; const n = store.get('qs-notes', []); n.splice(+i, 1); store.set('qs-notes', n); renderNotes() });
+$('#copy').addEventListener('click', async () => { const n = store.get('qs-notes', []).filter(x => x.action !== 'watch'); const csv = 'date,ticker,action,reason\n' + n.map(x => [x.date, x.ticker, x.action, '"' + x.reason.replace(/"/g, '""') + '"'].join(',')).join('\n'); try { await navigator.clipboard.writeText(csv); $('#copied').textContent = `Copied ${n.length} rows. Paste into overrides.csv.` } catch { $('#copied').textContent = 'Copy was blocked by the browser.' } });
+$('#file').addEventListener('change', async e => { const f = e.target.files[0]; if (!f) return; try { load(JSON.parse(await f.text())) } catch (err) { $('#msg').innerHTML = `<div class="err">${esc(err.message)}</div>` } });
+fetch('data/screener_output.json').then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json() }).then(load)
+  .catch(err => { $('#msg').innerHTML = `<div class="err">Could not load data/screener_output.json (${esc(err.message)}). Use “Load pipeline output” to open a file.</div>`; route() });
+}
+</script>
+</body>
+</html>

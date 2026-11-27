@@ -1,0 +1,75 @@
+# Quantamental Screener
+
+A two-stage equity research pipeline: a **quantitative screen** with point-in-time data, sector-neutral scoring and risk-aware sizing, then a **fundamental gatekeeper** whose discretionary calls are logged and measured. It ships with an interactive web front end.
+
+The design question behind it is the one a PM interviewer asks: *does this add anything beyond buying a quality or value ETF, and how would you know?* So the project does more than rank stocks. It backtests honestly, decomposes returns into factor exposure and residual alpha, and measures whether the judgment layer helps.
+
+## What's in it
+
+| Stage | What it does | Why it matters |
+|---|---|---|
+| Point-in-time data | SEC EDGAR XBRL facts keyed by **filing date**; first-reported values only; Q2–Q4 derived from year-to-date and annual filings; trailing-twelve-month flows | No look-ahead or restatement leakage, from free data |
+| Universe | S&P 500, market-cap and dollar-volume floors, financials and REITs excluded | ROIC, FCF and leverage don't describe banks or REITs |
+| Factors | **Quality**: ROIC, accruals, net debt/EBITDA. **Value**: FCF yield, EBIT/EV. **Momentum**: 12-1 price momentum, YoY operating-margin change | Momentum is the standard value-trap guard |
+| Scoring | Universe-level winsorizing; sector-neutral z-scores **shrunk toward the universe** for small sectors; missing data never treated as average | Stable scores in 15-name sectors; no silent bias |
+| Gatekeeper | Red flags (receivables vs revenue, dilution, accruals, cash gap, negative EBITDA) plus dated manual overrides in `overrides.csv` | Judgment becomes measurable: the backtest runs gated and ungated books side by side |
+| Sizing | Score-tilted inverse volatility with exact cap water-filling and sector caps (benchmark + band); optional mean-variance with Ledoit-Wolf covariance, Grinold alphas and a turnover cap | Constraints are enforced and checked for feasibility |
+| Backtest | Monthly walk-forward rebalancing, drifted weights, turnover costs, ICs, quintile spreads, cap- and equal-weighted benchmarks | Evidence, not anecdotes |
+| Attribution | Regression on Fama-French 5 + momentum with Newey-West t-stats | Separates alpha from factor beta |
+
+## Quick start
+
+```bash
+pip install -e ".[live,dev]"
+pytest                                   # 11 tests, including PIT and constraint checks
+qscreen demo                             # synthetic market, no network: writes web/data/screener_output.json
+python -m http.server -d web 8000        # open http://localhost:8000
+```
+
+Live run (S&P 500, SEC EDGAR, yfinance, Ken French factors):
+
+```bash
+export SEC_USER_AGENT="Your Name you@example.com"   # SEC requires a real contact
+qscreen run --config config.toml
+```
+
+The first run downloads about 500 companyfacts files (cached in `.cache/`) and a decade of prices. Expect 10–20 minutes, mostly backtest compute.
+
+## Deploying the site
+
+`web/` is a static site: `index.html` reads `data/screener_output.json`.
+
+* **Netlify**: connect this repo. `netlify.toml` publishes `web/` with no build step.
+* **Monthly refresh**: `.github/workflows/refresh.yml` runs the live pipeline on the 2nd of each month and commits fresh output, and Netlify redeploys. Add a repo secret `SEC_USER_AGENT` (Settings → Secrets and variables → Actions). Run it any time from the Actions tab.
+
+## Known limitations, stated plainly
+
+* **Survivorship bias.** By default the universe is *today's* S&P 500 applied to all history, which flatters backtests. Set `universe.constituents_history_csv` to a file of historical members (columns `date,tickers`) to fix it. Delisted companies may also lack yfinance prices or SEC ticker mappings. For production research, use a vendor dataset that includes delisted names (e.g. Sharadar, CRSP/Compustat).
+* **Sector labels** come from today's GICS classification on Wikipedia; historical-only tickers fall into "Unknown".
+* **XBRL tags vary** across companies and years. The tag fallbacks in `qscreen/data/edgar.py` cover most large caps, but expect a few percent missing coverage for some metrics.
+* **No analyst-estimate data** (revisions, SUE): those require paid feeds. Margin-change momentum is the free proxy.
+* **The demo data is synthetic.** Its small built-in premia exist to exercise the tooling and say nothing about real markets.
+
+## Layout
+
+```
+qscreen/
+  data/edgar.py        SEC companyfacts client and parser
+  data/prices.py       yfinance / CSV price loaders
+  data/universe.py     S&P 500 membership, point-in-time when a history file is given
+  data/famafrench.py   Ken French factor library
+  fundamentals.py      PIT table, TTM derivation, as-of snapshots
+  factors.py           metric definitions
+  scoring.py           winsorize, shrunk sector z-scores, pillars, composite
+  gatekeeper.py        red flags, override log
+  risk.py              Ledoit-Wolf covariance, statistical factor model, risk contributions
+  sizing.py            water-filling caps, sector projection, mean-variance optimizer
+  engine.py            one point-in-time pass
+  backtest.py          walk-forward backtest
+  attribution.py       Newey-West factor regression
+  export.py            JSON for the front end
+  demo.py              synthetic market (fictional companies)
+web/index.html         the front end (no build step)
+config.toml            every research choice in one place
+overrides.csv          your dated discretionary calls
+```

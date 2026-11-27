@@ -1,0 +1,9 @@
+# Static site: no build step, publish the web/ folder.
+[build]
+  publish = "web"
+  command = ""
+
+[[headers]]
+  for = "/data/*"
+  [headers.values]
+    Cache-Control = "public, max-age=3600"

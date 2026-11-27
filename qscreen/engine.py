@@ -1,0 +1,105 @@
+"""One point-in-time pass: universe -> factors -> scores -> gate -> sized portfolio."""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+import numpy as np
+import pandas as pd
+
+from .data.universe import Membership
+from .factors import compute_factors
+from .fundamentals import asof_snapshot
+from .gatekeeper import eligible_after_gate, red_flags
+from .risk import daily_returns, shrunk_cov, trailing_vol
+from .scoring import score
+from .sizing import optimize_weights, score_inverse_vol, sector_caps_from_benchmark
+
+
+@dataclass
+class Data:
+    pit: pd.DataFrame                 # PIT fundamentals [ticker, concept, end, value, known]
+    close: pd.DataFrame               # adjusted close, date x ticker
+    volume: pd.DataFrame
+    meta: pd.DataFrame                # index ticker; columns name, sector
+    membership: Membership
+    overrides: pd.DataFrame = field(default_factory=lambda: pd.DataFrame(columns=["date", "ticker", "action", "reason"]))
+
+
+@dataclass
+class Snapshot:
+    date: pd.Timestamp
+    factors: pd.DataFrame
+    scores: pd.DataFrame
+    flags: pd.DataFrame
+    sector: pd.Series
+    bench_sector: pd.Series
+    removed: dict
+    weights: pd.Series
+    weights_ungated: pd.Series
+    vol: pd.Series
+
+
+def _select_and_size(ranked, data, date, cfg, sector, bench, w_prev):
+    pc = cfg["portfolio"]
+    pool = ranked.index[: pc["top_n"] * 2]  # spare names in case some lack price history
+    rets = daily_returns(data.close, date, max(pc["vol_lookback"], pc["cov_lookback"]), pool)
+    vol = trailing_vol(rets.tail(pc["vol_lookback"])).dropna()
+    chosen = [t for t in pool if t in vol.index][: pc["top_n"]]
+    if len(chosen) == 0:
+        return pd.Series(dtype=float), vol
+    caps = sector_caps_from_benchmark(bench, pc["sector_band"], sector.reindex(chosen).unique())
+    cap = max(pc["max_weight"], 1.0 / len(chosen))
+    if pc["method"] == "optimize":
+        cov = shrunk_cov(rets[chosen])
+        w = optimize_weights(
+            ranked[chosen], cov, sector, cap, caps, pc["risk_aversion"], w_prev, pc["turnover_max"]
+        )
+    else:
+        w = score_inverse_vol(ranked[chosen], vol, sector, pc["gamma"], cap, caps)
+    return w[w > 0].sort_values(ascending=False), vol
+
+
+def run_snapshot(data: Data, date: pd.Timestamp, cfg: dict, w_prev: pd.Series | None = None, size_ungated: bool = True) -> Snapshot:
+    date = pd.Timestamp(date)
+    dc, uc = cfg["data"], cfg["universe"]
+    members = data.membership.members(date)
+    cur, prev = asof_snapshot(data.pit, date, dc["filing_lag_days"], dc["max_staleness_days"])
+    f = compute_factors(cur, prev, data.close, data.volume, date, members)
+    sector = data.meta["sector"].reindex(f.index).fillna("Unknown")
+
+    keep = ~sector.isin(uc["exclude_sectors"]) & (f["mcap"] >= uc["min_market_cap"]) & (f["addv"] >= uc["min_addv"])
+    f = f[keep.fillna(False)]
+    sector = sector[f.index]
+    s = score(f, sector, cfg)
+    flags = red_flags(f, cfg)
+
+    scored = s["composite"].dropna()
+    bench = f.loc[scored.index, "mcap"].groupby(sector[scored.index]).sum()
+    bench = bench / bench.sum() if bench.sum() > 0 else bench
+    ranked = scored.sort_values(ascending=False)
+
+    gated_idx, removed = eligible_after_gate(ranked.index, flags, data.overrides, date, cfg, use_auto=True)
+    w, vol = _select_and_size(ranked[gated_idx], data, date, cfg, sector, bench, w_prev)
+    w_un = pd.Series(dtype=float)
+    if size_ungated:
+        w_un, _ = _select_and_size(ranked, data, date, cfg, sector, bench, None)
+    return Snapshot(date, f, s, flags, sector, bench, removed, w, w_un, vol)
+
+
+def rebalance_dates(close: pd.DataFrame, start: str, end: str | None) -> list[pd.Timestamp]:
+    idx = close.index
+    idx = idx[idx >= pd.Timestamp(start)]
+    if end:
+        idx = idx[idx <= pd.Timestamp(end)]
+    s = pd.Series(idx, index=idx)
+    return list(s.groupby([idx.year, idx.month]).max())
+
+
+def forward_returns(close: pd.DataFrame, d0: pd.Timestamp, d1: pd.Timestamp, tickers) -> pd.Series:
+    """Total return d0 -> d1. If a stock stops trading in between, use its last available price."""
+    cols = [t for t in tickers if t in close.columns]
+    window = close.loc[d0:d1, cols]
+    p0 = window.iloc[0]
+    p1 = window.ffill().iloc[-1]
+    r = p1 / p0 - 1
+    return r.replace([np.inf, -np.inf], np.nan)

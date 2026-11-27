@@ -1,0 +1,46 @@
+name: Refresh screener data
+
+# Runs the live pipeline on the first business days of each month, commits the new
+# web/data/screener_output.json, and Netlify redeploys the site from that commit.
+on:
+  schedule:
+    - cron: "17 11 2 * *"   # 11:17 UTC on the 2nd of each month
+  workflow_dispatch: {}      # "Run workflow" button in the Actions tab
+
+permissions:
+  contents: write
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Cache EDGAR, prices and factor downloads
+        uses: actions/cache@v4
+        with:
+          path: .cache
+          key: qscreen-${{ github.run_id }}
+          restore-keys: qscreen-
+
+      - name: Install
+        run: pip install -e ".[live]"
+
+      - name: Run pipeline
+        env:
+          SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
+        run: qscreen run --config config.toml --out web/data/screener_output.json
+
+      - name: Commit refreshed data
+        run: |
+          git config user.name "screener-bot"
+          git config user.email "screener-bot@users.noreply.github.com"
+          git add web/data/screener_output.json
+          git diff --cached --quiet || git commit -m "Refresh screener data $(date -u +%Y-%m-%d)"
+          git push

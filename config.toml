@@ -1,0 +1,54 @@
+# Quantamental screener configuration.
+# Every number here is a research choice, so change one at a time and re-run the backtest.
+
+[universe]
+# "sp500_current" pulls today's S&P 500 list from Wikipedia. That carries SURVIVORSHIP BIAS:
+# companies that left the index (often after doing badly) are missing from the history.
+# For an honest backtest, point `constituents_history_csv` at a file of historical members
+# (columns: date, tickers  -- tickers comma-separated) and it will be used instead.
+source = "sp500_current"
+constituents_history_csv = ""
+min_market_cap = 2.0e9          # USD
+min_addv = 20.0e6               # 63-day average daily dollar volume, USD
+exclude_sectors = ["Financials", "Real Estate"]   # ROIC / FCF / leverage don't mean much for banks, insurers, REITs
+
+[data]
+sec_user_agent = "Your Name your.email@example.com"   # SEC requires a real contact in the User-Agent
+cache_dir = ".cache"
+filing_lag_days = 1             # a filing is usable the day AFTER its filed date
+max_staleness_days = 200        # ignore fundamentals whose latest period is older than this
+price_history_start = "2014-01-01"
+
+[scoring]
+winsor_pct = 0.01               # clip each metric at 1st / 99th percentile across the universe
+shrinkage_k = 10                # small sectors borrow strength from the universe: weight n/(n+k) on sector stats
+z_clip = 3.0
+min_metric_coverage = 0.5       # need at least half of a pillar's metrics to score that pillar
+
+[scoring.weights]               # pillar weights; renormalised when a pillar is missing
+quality = 0.45
+value = 0.35
+momentum = 0.20
+
+[gatekeeper]
+receivables_gap = 0.15          # receivables growth minus revenue growth above this -> flag
+dilution = 0.03                 # share count growth above this -> flag
+accrual_pct = 0.90              # accruals ratio above this cross-sectional percentile -> flag
+exclude_if_flags_at_least = 2   # automatic exclusion rule (manual overrides live in overrides.csv)
+
+[portfolio]
+top_n = 30
+method = "inverse_vol"          # "inverse_vol" or "optimize"
+gamma = 1.0                     # conviction exponent in w ~ score^gamma / vol
+max_weight = 0.05
+sector_band = 0.10              # sector weight may not exceed benchmark sector weight + band
+vol_lookback = 126
+cov_lookback = 252
+risk_aversion = 4.0             # optimizer only
+turnover_max = 0.40             # optimizer only, one-way per rebalance
+
+[backtest]
+start = "2017-01-31"
+end = ""                        # blank = latest
+rebalance = "M"                 # monthly
+cost_bps = 10                   # one-way trading cost per unit turnover
