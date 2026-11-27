@@ -264,3 +264,17 @@ def test_build_universe_offline(monkeypatch, tmp_path):
     r = res.set_index("symbol")
     assert r.at["FB", "canonical"] == "META" and r.at["XLNX", "canonical"] == "XLNX" and pd.isna(r.at["GONE", "canonical"])
     assert meta.loc["XLNX", "sector"] == "Information Technology" and meta.loc["META", "sector"] == "Communication Services"
+
+
+def test_wikipedia_change_table_both_layouts():
+    from qscreen.data.universe import parse_change_table
+
+    multi = pd.DataFrame([["2022-02-14", "BBB", "Bbb Corp", "XLNX", "Xilinx", "Acquired"]],
+                         columns=pd.MultiIndex.from_tuples([("Effective Date", "Effective Date"), ("Added", "Ticker"), ("Added", "Security"),
+                                                            ("Removed", "Ticker"), ("Removed", "Security"), ("Reason", "Reason")]))
+    flat = pd.DataFrame([["Effective Date", "Added", "Added", "Removed", "Removed", "Reason"],
+                         ["Effective Date", "Ticker", "Security", "Ticker", "Security", "Reason"],
+                         ["2019-11-21", "NOW", "ServiceNow", "CELG", "Celgene", "Acquired"]])
+    current = pd.DataFrame({"Symbol": ["AAA"], "Security": ["Aaa"]})
+    assert parse_change_table([current, multi]) == {"BBB": "Bbb Corp", "XLNX": "Xilinx"}
+    assert parse_change_table([current, flat]) == {"NOW": "ServiceNow", "CELG": "Celgene"}

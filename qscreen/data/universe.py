@@ -33,34 +33,56 @@ def fetch_sp500_current(user_agent: str = "qscreen research") -> pd.DataFrame:
     return df[["ticker", "name", "sector"]]
 
 
-def fetch_sp500_change_names(user_agent: str = "qscreen research") -> dict[str, str]:
-    """Ticker -> company name for added/removed companies in Wikipedia's "Selected changes" table.
+def parse_change_table(tables: list[pd.DataFrame]) -> dict[str, str]:
+    """Extract ticker -> company name from Wikipedia's "Selected changes" table.
 
-    Used only to identify companies that have since been acquired or delisted, whose tickers
-    are no longer in the SEC's ticker list. Best effort: returns {} if the layout changes.
+    Handles both layouts pandas produces: a two-level header (Added/Removed over
+    Ticker/Security), or the header rows read as data with positional columns
+    [date, added ticker, added security, removed ticker, removed security, reason].
+    """
+    def flat(c):
+        return " ".join(map(str, c)) if isinstance(c, tuple) else str(c)
+
+    for t in tables:
+        head = " ".join(flat(c) for c in t.columns) + " " + " ".join(t.head(3).astype(str).values.ravel())
+        if "Removed" not in head or t.shape[1] < 5:
+            continue
+        cols = [flat(c) for c in t.columns]
+        pairs = []
+        for side in ("Added", "Removed"):
+            tk = next((i for i, c in enumerate(cols) if side in c and "Ticker" in c), None)
+            nm = next((i for i, c in enumerate(cols) if side in c and "Security" in c), None)
+            if tk is not None and nm is not None:
+                pairs.append((tk, nm))
+        if not pairs:  # header parsed as data rows: fall back to positions
+            pairs = [(1, 2), (3, 4)]
+        out: dict[str, str] = {}
+        for _, row in t.iterrows():
+            for tk, nm in pairs:
+                a, b = row.iloc[tk], row.iloc[nm]
+                if isinstance(a, str) and isinstance(b, str) and a.strip() and a.strip() not in ("Ticker", "Added", "Removed"):
+                    if b.strip() not in ("Security", "Added", "Removed"):
+                        out.setdefault(_norm(a), b.strip())
+        if out:
+            return out
+    return {}
+
+
+def fetch_sp500_change_names(user_agent: str = "qscreen research") -> dict[str, str]:
+    """Ticker -> company name for companies added to or removed from the index, from Wikipedia.
+
+    Used only to identify companies since acquired or delisted, whose tickers are no longer in
+    the SEC's ticker list. Best effort: returns {} (and says why) if the page layout changes.
     """
     try:
         tables = _wiki_tables(user_agent)
     except Exception as exc:
         print(f"  (Wikipedia change table unavailable: {exc})")
         return {}
-    # Pick the table that has Added/Removed columns rather than trusting its position.
-    t = next((x for x in tables if any("Removed" in (" ".join(map(str, c)) if isinstance(c, tuple) else str(c)) for c in x.columns)), None)
-    if t is None:
-        print(f"  (no Added/Removed table among {len(tables)} Wikipedia tables)")
-        return {}
-    cols = [" ".join(str(x) for x in c) if isinstance(c, tuple) else str(c) for c in t.columns]
-    t.columns = cols
-    out: dict[str, str] = {}
-    for side in ("Added", "Removed"):
-        tk = next((c for c in cols if side in c and "Ticker" in c), None)
-        nm = next((c for c in cols if side in c and "Security" in c), None)
-        if not tk or not nm:
-            print(f"  (Wikipedia change table: no {side} ticker/security columns in {cols})")
-            continue
-        for a, b in zip(t[tk], t[nm]):
-            if isinstance(a, str) and isinstance(b, str) and a.strip():
-                out.setdefault(_norm(a), b.strip())
+    out = parse_change_table(tables)
+    if not out:
+        print(f"  (no change table recognised among {len(tables)} Wikipedia tables; shapes {[t.shape for t in tables]}; "
+              f"columns of last: {[str(c) for c in tables[-1].columns][:8]})")
     return out
 
 
