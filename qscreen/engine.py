@@ -39,16 +39,61 @@ class Snapshot:
     vol: pd.Series
 
 
+def select_sector_aware(ranked_names, sector: pd.Series, caps: dict, cap: float, top_n: int) -> list[str]:
+    """Walk down the ranking and skip names whose sector can't absorb more weight.
+
+    A name only adds usable capacity if its sector still has room under the sector cap
+    (count x name cap < sector cap). Skipping the rest means the chosen set can always
+    reach 100% when the universe allows it, and the next-best name in an open sector
+    gets the slot instead of a name that would be capped to nothing.
+    """
+    chosen, used = [], {}
+    for t in ranked_names:
+        s = sector.get(t, "Unknown")
+        if used.get(s, 0.0) + 1e-12 >= caps.get(s, 1.0):
+            continue
+        chosen.append(t)
+        used[s] = used.get(s, 0.0) + cap
+        if len(chosen) == top_n:
+            break
+    # Second pass: fill remaining slots with the next-best names; they share their sector's cap.
+    for t in ranked_names:
+        if len(chosen) == top_n:
+            break
+        if t not in chosen:
+            chosen.append(t)
+    return chosen
+
+
+def capacity(chosen, sector: pd.Series, caps: dict, cap: float) -> float:
+    n = pd.Series([sector.get(t, "Unknown") for t in chosen]).value_counts()
+    return float(sum(min(caps.get(s, 1.0), k * cap) for s, k in n.items()))
+
+
 def _select_and_size(ranked, data, date, cfg, sector, bench, w_prev):
     pc = cfg["portfolio"]
-    pool = ranked.index[: pc["top_n"] * 2]  # spare names in case some lack price history
+    pool = ranked.index[: pc["top_n"] * 5]  # deep enough to skip names in full sectors
     rets = daily_returns(data.close, date, max(pc["vol_lookback"], pc["cov_lookback"]), pool)
     vol = trailing_vol(rets.tail(pc["vol_lookback"])).dropna()
-    chosen = [t for t in pool if t in vol.index][: pc["top_n"]]
-    if len(chosen) == 0:
+    pool = [t for t in pool if t in vol.index]
+    if not pool:
         return pd.Series(dtype=float), vol
-    caps = sector_caps_from_benchmark(bench, pc["sector_band"], sector.reindex(chosen).unique())
-    cap = max(pc["max_weight"], 1.0 / len(chosen))
+    cap = max(pc["max_weight"], 1.0 / min(pc["top_n"], len(pool)))
+    band = pc["sector_band"]
+    # If the constraints can't reach 100% (thin or very concentrated universe), widen the
+    # sector band in 5-pt steps rather than failing; the band actually used is reported.
+    for _ in range(20):
+        caps = sector_caps_from_benchmark(bench, band, sector.reindex(pool).unique())
+        chosen = select_sector_aware(pool, sector, caps, cap, pc["top_n"])
+        if capacity(chosen, sector, caps, cap) >= 1 - 1e-9:
+            break
+        band += 0.05
+    else:
+        caps = {s: 1.0 for s in sector.reindex(pool).unique()}
+        chosen = pool[: pc["top_n"]]
+    cap = max(cap, 1.0 / len(chosen))
+    if band > pc["sector_band"] + 1e-9:
+        print(f"  note {pd.Timestamp(date).date()}: sector band widened to {band:.0%} to stay feasible")
     if pc["method"] == "optimize":
         cov = shrunk_cov(rets[chosen])
         w = optimize_weights(

@@ -302,7 +302,13 @@ function construct() {
   const c = ctl(); composite(c);
   const ranked = D.stocks.filter(s => s.c != null).sort((a, b) => b.c - a.c);
   const elig = ranked.filter(s => !c.gate || !s.removed);  // pipeline already applied auto flags + manual overrides
-  const chosen = elig.slice(0, c.topn); const cap = Math.max(c.cap, 1 / chosen.length);
+  // Sector-aware selection (mirrors qscreen.engine.select_sector_aware): skip names whose sector
+  // can't absorb more weight, then fill any remaining slots with the next-best names.
+  const capOf = s => Math.min(1, (D.bench_sector[s] || 0) + c.band);
+  const cap0 = Math.max(c.cap, 1 / Math.min(c.topn, elig.length)); const used = {}; let chosen = [];
+  for (const s of elig) { if (chosen.length >= c.topn) break; if ((used[s.s] || 0) + 1e-12 >= capOf(s.s)) continue; chosen.push(s); used[s.s] = (used[s.s] || 0) + cap0 }
+  for (const s of elig) { if (chosen.length >= c.topn) break; if (!chosen.includes(s)) chosen.push(s) }
+  const cap = Math.max(c.cap, 1 / chosen.length);
   const raw = chosen.map(s => Math.max(s.c, 0.01) ** c.gamma / Math.max(s.vol, 0.05));
   let w = capWeights(raw, cap);
   const caps = {}; chosen.forEach(s => caps[s.s] = Math.min(1, (D.bench_sector[s.s] || 0) + c.band));

@@ -147,3 +147,21 @@ def test_edgar_payload_parsing():
     ]}}}}}
     df = facts_to_long(payload, "AAA")
     assert len(df) == 1 and df.iloc[0]["concept"] == "assets" and df.iloc[0]["kind"] == "stock"
+
+
+def test_sector_aware_selection_stays_feasible():
+    # The live failure: top-ranked names crowd into small-benchmark sectors (e.g. energy in 2020)
+    from qscreen.engine import capacity, select_sector_aware
+    from qscreen.sizing import project_constraints, cap_weights
+
+    names = [f"E{i}" for i in range(25)] + [f"T{i}" for i in range(25)] + [f"H{i}" for i in range(25)]
+    sector = pd.Series(["Energy"] * 25 + ["Tech"] * 25 + ["Health"] * 25, index=names)
+    caps = {"Energy": 0.13, "Tech": 0.62, "Health": 0.25}  # benchmark + 10pt band
+    chosen = select_sector_aware(names, sector, caps, 0.05, 30)  # ranking puts all energy first
+    assert len(chosen) == 30
+    first_pass = select_sector_aware(names, sector, caps, 0.05, 21)
+    assert sum(t.startswith("E") for t in first_pass) == 3      # only what energy can absorb
+    assert capacity(chosen, sector, caps, 0.05) >= 1
+    w = project_constraints(cap_weights(pd.Series(1.0, index=chosen), 0.05), sector, 0.05, caps)
+    assert w.sum() == pytest.approx(1, abs=1e-6)
+    assert w[sector[chosen] == "Energy"].sum() <= 0.13 + 1e-6
