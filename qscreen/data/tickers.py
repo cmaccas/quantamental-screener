@@ -61,10 +61,12 @@ def resolve(
     aliases: dict[str, str],
     change_names: dict[str, str] | None = None,
     name_index: dict[str, set[int]] | None = None,
+    choose=None,
 ) -> pd.DataFrame:
     """Return one row per symbol: symbol, canonical, cik, name, method, check_reuse.
 
     canonical is the identifier used for prices and fundamentals; None means unresolved.
+    choose(symbol, ciks) picks one CIK when several SEC registrants share a name (or returns None).
     """
     m = sec_map.set_index("ticker")
     change_names = change_names or {}
@@ -76,9 +78,13 @@ def resolve(
             rows.append((s, new, int(m.at[new, "cik"]), m.at[new, "name"], "renamed", False))
         elif s in m.index:
             rows.append((s, s, int(m.at[s, "cik"]), m.at[s, "name"], "sec_ticker", s not in current))
-        elif s in change_names and norm_name(change_names[s]) in name_index and len(name_index[norm_name(change_names[s])]) == 1:
-            cik = next(iter(name_index[norm_name(change_names[s])]))
-            rows.append((s, s, cik, change_names[s], "name_match", False))
+        elif s in change_names and norm_name(change_names[s]) in name_index:
+            ciks = name_index[norm_name(change_names[s])]
+            pick = next(iter(ciks)) if len(ciks) == 1 else (choose(s, sorted(ciks)) if choose else None)
+            if pick is not None:
+                rows.append((s, s, int(pick), change_names[s], "name_match", False))
+            else:
+                rows.append((s, None, None, change_names[s], "unresolved", False))
         else:
             rows.append((s, None, None, change_names.get(s), "unresolved", False))
     df = pd.DataFrame(rows, columns=["symbol", "canonical", "cik", "name", "method", "check_reuse"])
@@ -147,3 +153,26 @@ def sic_to_sector(sic) -> str:
         if lo <= c <= hi:
             return sector
     return "Unknown"
+
+
+def make_chooser(client, first_dates: dict, start):
+    """When several SEC registrants share a company name (holding companies, old shells),
+    pick the one that was actually filing financial statements while the symbol was in the index."""
+    def choose(symbol, ciks):
+        when = max(pd.Timestamp(first_dates.get(symbol, start)), pd.Timestamp(start))
+        best, best_n = None, 0
+        for cik in ciks[:6]:
+            try:
+                facts = client.company_facts(int(cik))
+            except Exception:
+                continue
+            gaap = (facts or {}).get("facts", {}).get("us-gaap", {})
+            n = 0
+            for node in gaap.values():
+                for f in node.get("units", {}).get("USD", []):
+                    if f.get("form", "").startswith("10-") and abs((pd.Timestamp(f.get("end")) - when).days) < 730:
+                        n += 1
+            if n > best_n:
+                best, best_n = cik, n
+        return best
+    return choose

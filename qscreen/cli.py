@@ -59,7 +59,8 @@ def cmd_demo(args) -> None:
 def build_universe(client, cfg: dict, ua: str):
     """Point-in-time membership plus a resolved identity (CIK, data ticker, sector) for every
     symbol that was in the index during the backtest. Returns (membership, resolution, meta)."""
-    from .data.tickers import load_aliases, parse_cik_lookup, resolve, CIK_LOOKUP_URL, sic_to_sector
+    from .data.tickers import (CIK_LOOKUP_URL, first_member_dates, load_aliases, make_chooser, norm_name,
+                               parse_cik_lookup, resolve, sic_to_sector)
     from .data.universe import Membership, fetch_sp500_change_names, fetch_sp500_current
 
     uc, bc = cfg["universe"], cfg["backtest"]
@@ -77,7 +78,16 @@ def build_universe(client, cfg: dict, ua: str):
         except Exception as exc:
             print(f"  (SEC name lookup unavailable: {exc})")
             index = {}
-        res = resolve(symbols, set(membership.current), sec_map, aliases, names, index)
+        todo = res.loc[res["method"] == "unresolved", "symbol"].tolist()
+        named = [t for t in todo if t in names]
+        hits = [t for t in named if norm_name(names[t]) in index]
+        print(f"  name matching: {len(names)} names from Wikipedia's change table, {len(index)} SEC names; "
+              f"{len(named)}/{len(todo)} unresolved symbols have a name, {len(hits)} of those match an SEC name")
+        miss = [f"{t}={names[t]!r}->{norm_name(names[t])!r}" for t in named if t not in hits][:15]
+        if miss:
+            print("  e.g. no SEC match: " + "; ".join(miss))
+        chooser = make_chooser(client, first_member_dates(membership, todo), bc["start"])
+        res = resolve(symbols, set(membership.current), sec_map, aliases, names, index, chooser)
 
     cur = current.set_index("ticker")
     meta = {}
@@ -192,6 +202,23 @@ def cmd_run(args) -> None:
     _finish(data, cfg, bt, ff, meta_block, args.out)
 
 
+def cmd_universe(args) -> None:
+    """Resolve the point-in-time universe only and print a report (fast check, no backtest)."""
+    from .data.edgar import EdgarClient
+
+    cfg = load_config(args.config)
+    ua = os.environ.get("SEC_USER_AGENT") or cfg["data"]["sec_user_agent"]
+    client = EdgarClient(ua, cfg["data"]["cache_dir"])
+    membership, res, meta = build_universe(client, cfg, ua)
+    former = res[~res["symbol"].isin(membership.current)]
+    print(f"current members: {len(membership.current)}; symbols in test window: {len(res)}; former: {len(former)}")
+    print(former["method"].value_counts().to_string())
+    for m in ("name_match", "unresolved"):
+        sub = former[former["method"] == m]
+        print(f"\n{m} ({len(sub)}):")
+        print("; ".join(f"{r.symbol}={r.name}" + (f" [CIK {int(r.cik)}]" if pd.notna(r.cik) else "") for r in sub.itertuples()))
+
+
 def main(argv=None) -> None:
     ap = argparse.ArgumentParser(prog="qscreen")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -208,6 +235,9 @@ def main(argv=None) -> None:
     r.add_argument("--prices-csv", default=None, help="long CSV date,ticker,close,volume instead of yfinance")
     r.add_argument("--no-backtest", action="store_true")
     r.set_defaults(func=cmd_run)
+    u = sub.add_parser("universe", help="resolve the point-in-time universe and print a coverage report")
+    u.add_argument("--config", default="config.toml")
+    u.set_defaults(func=cmd_universe)
     args = ap.parse_args(argv)
     args.func(args)
 

@@ -1,0 +1,26 @@
+name: Universe check
+
+# Fast diagnostic: resolves the point-in-time S&P 500 universe and prints how every former
+# member was identified. No backtest, no commit. Run it from the Actions tab.
+on:
+  workflow_dispatch: {}
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+      - uses: actions/cache@v4
+        with:
+          path: .cache
+          key: qscreen-${{ github.run_id }}
+          restore-keys: qscreen-
+      - run: pip install -e ".[live]"
+      - env:
+          SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
+        run: qscreen universe --config config.toml

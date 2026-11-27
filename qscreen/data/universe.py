@@ -40,8 +40,14 @@ def fetch_sp500_change_names(user_agent: str = "qscreen research") -> dict[str, 
     are no longer in the SEC's ticker list. Best effort: returns {} if the layout changes.
     """
     try:
-        t = _wiki_tables(user_agent)[1]
-    except Exception:
+        tables = _wiki_tables(user_agent)
+    except Exception as exc:
+        print(f"  (Wikipedia change table unavailable: {exc})")
+        return {}
+    # Pick the table that has Added/Removed columns rather than trusting its position.
+    t = next((x for x in tables if any("Removed" in (" ".join(map(str, c)) if isinstance(c, tuple) else str(c)) for c in x.columns)), None)
+    if t is None:
+        print(f"  (no Added/Removed table among {len(tables)} Wikipedia tables)")
         return {}
     cols = [" ".join(str(x) for x in c) if isinstance(c, tuple) else str(c) for c in t.columns]
     t.columns = cols
@@ -50,6 +56,7 @@ def fetch_sp500_change_names(user_agent: str = "qscreen research") -> dict[str, 
         tk = next((c for c in cols if side in c and "Ticker" in c), None)
         nm = next((c for c in cols if side in c and "Security" in c), None)
         if not tk or not nm:
+            print(f"  (Wikipedia change table: no {side} ticker/security columns in {cols})")
             continue
         for a, b in zip(t[tk], t[nm]):
             if isinstance(a, str) and isinstance(b, str) and a.strip():
