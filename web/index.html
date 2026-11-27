@@ -218,9 +218,10 @@ textarea{width:100%;min-height:72px}
   <section id="v-method">
     <h2>How the pipeline works</h2>
     <div class="callout" id="caveats"></div>
+    <div id="coverage" style="margin-bottom:22px"></div>
     <ol class="method">
       <li><b>Point-in-time data.</b> Fundamentals come from SEC EDGAR XBRL filings, keyed by filing date. Each period keeps its first-reported value, so restatements never leak into the past. A filing becomes usable the day after it is filed.</li>
-      <li><b>Universe.</b> Minimum market cap and 63-day average dollar volume. Financials and real estate are excluded because ROIC, FCF yield and leverage don't describe banks, insurers or REITs.</li>
+      <li><b>Universe.</b> Each month uses the companies that were actually in the S&amp;P 500 on that date, including ones later acquired, demoted or bankrupt, so the backtest can't quietly favour survivors. Renamed companies (Facebook → Meta) keep one continuous history. Then minimum market cap and 63-day average dollar volume. Financials and real estate are excluded because ROIC, FCF yield and leverage don't describe banks, insurers or REITs.</li>
       <li><b>Factors.</b> Quality: after-tax ROIC, accruals ((net income − operating cash flow) / assets), net debt / EBITDA. Value: FCF yield and EBIT yield on enterprise value. Momentum: 12-1 month price momentum and the year-on-year change in operating margin, which guards against value traps.</li>
       <li><b>Scoring.</b> Winsorize at the 1st/99th percentile across the universe, then compute sector-neutral z-scores whose sector means and variances are shrunk toward the universe with weight n/(n+10). Missing metrics are never filled with zero: a pillar needs half its metrics, and a company needs quality and value scores to be ranked.</li>
       <li><b>Gatekeeper.</b> Flags for receivables outgrowing revenue by 15 pts, share dilution above 3%, top-decile accruals, positive earnings with negative operating cash flow, and negative EBITDA. Two or more flags remove a name, and dated manual overrides sit on top. The backtest runs gated and ungated books side by side.</li>
@@ -435,7 +436,7 @@ function renderBacktest() {
   const S = B.summary, P = S.portfolio, BM = S.benchmark_cw;
   $('#bt-h').textContent = `${S.portfolio.months} monthly rebalances, ${B.dates[0].slice(0, 7)} to ${B.dates.at(-1).slice(0, 7)}`;
   $('#bt-lead').textContent = `Net of ${D.meta.config?.backtest?.cost_bps ?? 10} bps one-way costs. Benchmark is the cap-weighted eligible universe.`;
-  $('#bstats').innerHTML = [[pct(P.cagr), 'Portfolio CAGR'], [pct(BM.cagr), 'Benchmark CAGR'], [f2(P.info_ratio), 'Information ratio'], [pct(P.tracking_error), 'Tracking error'], [pct(P.max_drawdown, 0), 'Max drawdown'], [pct(S.avg_turnover, 0), 'Monthly turnover']].map(([v, l]) => `<div><b>${esc(v)}</b><span>${l}</span></div>`).join('');
+  $('#bstats').innerHTML = [[pct(P.cagr), 'Portfolio CAGR'], [pct(BM.cagr), 'Benchmark CAGR'], [f2(P.info_ratio), 'Information ratio'], [pct(P.tracking_error), 'Tracking error'], [pct(P.max_drawdown, 0), 'Max drawdown'], [pct(S.avg_turnover, 0), 'Monthly turnover']].concat(S.coverage && D.meta.point_in_time_universe && D.meta.mode !== 'demo' ? [[pct(S.coverage.priced_pct, 0), 'Index members covered']] : []).map(([v, l]) => `<div><b>${esc(v)}</b><span>${l}</span></div>`).join('');
   const q = S.quintile_ann, qm = Math.max(...Object.values(q).map(Math.abs), 0.01);
   $('#quint').innerHTML = [1, 2, 3, 4, 5].map(k => { const v = q[k]; return `<div class="secrow"><span>Q${k}${k === 1 ? ' low' : k === 5 ? ' high' : ''}</span><div class="secbar"><i style="height:20px;width:${Math.max(v, 0) / qm * 100}%;background:${k === 5 ? 'var(--s1)' : 'var(--plane2)'};${v < 0 ? 'background:var(--neg)' : ''}"></i></div><span class="num">${pct(v)}</span></div>` }).join('');
   const cols = [['Portfolio', S.portfolio], ['Gross', S.portfolio_gross], ['Ungated', S.portfolio_ungated], ['Bench cap-wt', S.benchmark_cw], ['Bench eq-wt', S.benchmark_ew]];
@@ -475,20 +476,51 @@ function renderNotes() {
 }
 
 /* ---------- header ---------- */
+/* Headline = the finding, stated as strongly as the evidence allows and no more. */
+function headline(S) {
+  const q = [1, 2, 3, 4, 5].map(k => S.quintile_ann[k]);
+  const steps = q.slice(1).filter((v, i) => v > q[i]).length;
+  const strong = (S.ic_t ?? 0) >= 2 && steps >= 3 && q[4] > q[0];
+  const act = S.portfolio.active_return ?? 0, ir = f2(S.portfolio.info_ratio);
+  const sig = `Mean IC ${f2(S.ic_mean, 3)} (t = ${f2(S.ic_t, 1)}); top quintile ${pct(q[4])} a year vs ${pct(q[0])} for the bottom.`;
+  if (strong && act > 0) return [`Higher-scored stocks went on to earn more, and the book beat its benchmark by ${pct(act)} a year`, `${sig} Information ratio ${ir}, net of costs.`];
+  if (strong) return [`Scores predicted returns, but the book trailed its benchmark by ${pct(-act)} a year`, `${sig} Sizing and constraints gave the edge back.`];
+  if (act > 0) return [`The book beat its benchmark by ${pct(act)} a year, but the stock-picking signal is weak`, `Scores barely predicted next-month returns, and returns don't rise steadily from the lowest to the highest score quintile. ${sig} Treat the outperformance as unproven.`];
+  return [`The book trailed its benchmark by ${pct(-act)} a year, and the signal is weak`, `${sig} Information ratio ${ir}.`];
+}
 function renderHeader() {
   const M = D.meta, S = D.backtest?.summary;
   const demo = M.mode === 'demo';
   $('#badge').textContent = demo ? 'Demo data' : 'Live data'; $('#badge').className = 'badge' + (demo ? '' : ' live');
   $('#asof').textContent = `${M.universe_label} · as of ${M.as_of}`;
-  if (S && S.quintile_ann[5] != null) {
-    $('#title').textContent = `Top-quintile names returned ${pct(S.quintile_ann[5])} a year against ${pct(S.quintile_ann[1])} for the bottom`;
-    $('#sub').textContent = `The gated book beat the cap-weighted universe by ${spct(S.portfolio.active_return)} a year net of costs (information ratio ${f2(S.portfolio.info_ratio)}). ${demo ? 'Synthetic market, for illustration only.' : ''}`;
-  } else { $('#title').textContent = `${D.stocks.length} companies scored as of ${M.as_of}` }
+  if (S && S.quintile_ann[5] != null) { const h = headline(S); $('#title').textContent = h[0]; $('#sub').textContent = h[1] + (demo ? ' Synthetic market, for illustration only.' : '') }
+  else { $('#title').textContent = `${D.stocks.length} companies scored as of ${M.as_of}` }
   const k = [[pct(book.vol), 'Book volatility (live)'], [book.list.length, 'Holdings'], [D.stocks.length, 'Companies ranked']];
   if (S) k.unshift([f2(S.ic_mean, 3), 'Mean monthly IC'], [pct(S.portfolio.cagr), 'Backtest CAGR'], [pct(S.portfolio.max_drawdown, 0), 'Max drawdown']);
+  if (S?.coverage && M.point_in_time_universe && M.mode !== 'demo') k.splice(3, 0, [pct(S.coverage.priced_pct, 0), 'Index members covered']);
   $('#kpis').innerHTML = k.map(([v, l]) => `<div class="kpi"><b>${esc(v)}</b><span>${esc(l)}</span></div>`).join('');
   $('#caveats').innerHTML = (M.notes || []).map(n => `<p style="margin:0 0 6px">${esc(n)}</p>`).join('');
   $('#gate-n').textContent = M.config?.gatekeeper?.exclude_if_flags_at_least ?? 2;
+}
+
+/* ---------- universe coverage ---------- */
+function renderCoverage() {
+  const R = D.meta.resolution, C = D.backtest?.coverage, el = $('#coverage');
+  if (!R || !D.meta.point_in_time_universe) { el.innerHTML = ''; return }
+  const lab = { sec_ticker: 'Still listed (same ticker)', renamed: 'Renamed', name_match: 'Acquired or delisted, matched by name', unresolved: 'Not identified', rejected_reused_ticker: 'Ticker reused by another company' };
+  const fm = R.former_members || [];
+  const groups = Object.keys(lab).map(k => { const g = fm.filter(r => r.method === k); return [k, g.length, g.filter(r => r.priced).length] }).filter(g => g[1]);
+  const tot = fm.length, priced = fm.filter(r => r.priced).length;
+  let chart = '';
+  if (C?.index?.length) {
+    const share = C.priced.map((p, i) => p / C.index[i]);
+    chart = `<h3 style="margin-top:18px">Share of index members with usable prices, by month</h3><div class="fig sm" id="f-cov"></div>`;
+    setTimeout(() => lineChart($('#f-cov'), D.backtest.dates, [{ n: 'Covered', v: share, c: 'var(--s1)', area: 1 }], { fmt: v => pct(v, 0), min: 0, max: 1 }), 0);
+  }
+  el.innerHTML = `<h3>Former index members (${tot})</h3>
+    <p class="note" style="margin-top:0">Companies that were in the S&amp;P 500 at some point in the test but aren't today. ${priced} of ${tot} have free price data and enter the backtest; the rest are mostly acquisitions and bankruptcies, which only paid data covers.</p>
+    <div class="scroll"><table class="tbl" style="cursor:default;max-width:640px"><thead><tr><th>How identified</th><th class="num">Companies</th><th class="num">With prices</th></tr></thead><tbody>${groups.map(([k, n, p]) => `<tr><td>${esc(lab[k])}</td><td class="num">${n}</td><td class="num">${p}</td></tr>`).join('')}</tbody></table></div>
+    <details><summary>List every former member</summary><p class="note">${fm.map(r => `${esc(r.symbol)}${r.canonical && r.canonical !== r.symbol ? ' → ' + esc(r.canonical) : ''}${r.priced ? '' : ' (no prices)'}`).join(', ')}</p></details>${chart}`;
 }
 
 /* ---------- boot ---------- */
@@ -502,7 +534,7 @@ function load(data) {
   D = data; $('#msg').innerHTML = '';
   setControls(store.get('qs-ctl', null));
   $('#sec').innerHTML = '<option value="">All sectors</option>' + [...new Set(D.stocks.map(s => s.s))].sort().map(s => `<option>${esc(s)}</option>`).join('');
-  renderPortfolio(); renderBacktest(); renderAttribution(); renderJournal(); route();
+  renderPortfolio(); renderBacktest(); renderAttribution(); renderJournal(); renderCoverage(); route();
 }
 $('#controls').addEventListener('input', renderPortfolio);
 $('#reset').addEventListener('click', () => { setControls(null); renderPortfolio() });

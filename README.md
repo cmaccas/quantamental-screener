@@ -21,7 +21,7 @@ The design question behind it is the one a PM interviewer asks: *does this add a
 
 ```bash
 pip install -e ".[live,dev]"
-pytest                                   # 11 tests, including PIT and constraint checks
+pytest                                   # 18 tests: point-in-time data and membership, constraints, ticker resolution
 qscreen demo                             # synthetic market, no network: writes web/data/screener_output.json
 python -m http.server -d web 8000        # open http://localhost:8000
 ```
@@ -44,8 +44,9 @@ The first run downloads about 500 companyfacts files (cached in `.cache/`) and a
 
 ## Known limitations, stated plainly
 
-* **Survivorship bias.** By default the universe is *today's* S&P 500 applied to all history, which flatters backtests. Set `universe.constituents_history_csv` to a file of historical members (columns `date,tickers`) to fix it. Delisted companies may also lack yfinance prices or SEC ticker mappings. For production research, use a vendor dataset that includes delisted names (e.g. Sharadar, CRSP/Compustat).
-* **Sector labels** come from today's GICS classification on Wikipedia; historical-only tickers fall into "Unknown".
+* **Survivorship bias, mostly fixed.** Each month's universe is the actual S&P 500 membership on that date (`data/sp500_membership.csv`, built from the MIT-licensed [fja05680/sp500](https://github.com/fja05680/sp500) dataset and refreshed by the workflow). Former members are resolved to SEC records three ways: still-listed tickers (checked for ticker reuse), renames via `data/ticker_aliases.csv` (FB → META), and acquired or delisted companies by company name. What remains: free yfinance prices mostly lack acquired and bankrupt companies, so those can't be traded in the backtest. The site reports coverage by month and lists every former member. Closing the gap fully needs paid data that includes delisted names (Norgate, Sharadar, CRSP).
+* **Membership after the dataset's last update** uses today's Wikipedia list, so changes in the last few months may be approximate.
+* **Sector labels** come from today's GICS classification on Wikipedia; former members get an approximate sector from their SEC industry (SIC) code.
 * **XBRL tags vary** across companies and years. The tag fallbacks in `qscreen/data/edgar.py` cover most large caps, but expect a few percent missing coverage for some metrics.
 * **No analyst-estimate data** (revisions, SUE): those require paid feeds. Margin-change momentum is the free proxy.
 * **The demo data is synthetic.** Its small built-in premia exist to exercise the tooling and say nothing about real markets.

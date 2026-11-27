@@ -89,6 +89,22 @@ class EdgarClient:
         path.write_text(resp.text)
         return resp.json()
 
+    def get_text(self, url: str, cache_name: str, max_age_days: float = 30.0) -> str:
+        path = self.cache / cache_name
+        if path.exists() and (time.time() - path.stat().st_mtime) < max_age_days * 86400:
+            return path.read_text(encoding="latin-1")
+        wait = self.min_interval - (time.time() - self._last)
+        if wait > 0:
+            time.sleep(wait)
+        resp = self.session.get(url, timeout=120)
+        self._last = time.time()
+        resp.raise_for_status()
+        path.write_bytes(resp.content)
+        return resp.content.decode("latin-1")
+
+    def submissions(self, cik: int) -> dict | None:
+        return self._get_json(f"https://data.sec.gov/submissions/CIK{int(cik):010d}.json", f"sub_CIK{int(cik):010d}.json", 30)
+
     def ticker_map(self) -> pd.DataFrame:
         data = self._get_json(SEC_TICKERS_URL, "company_tickers.json", max_age_days=1)
         df = pd.DataFrame.from_dict(data, orient="index")
@@ -143,6 +159,19 @@ def facts_to_long(facts: dict, ticker: str) -> pd.DataFrame:
         df[c] = pd.to_datetime(df[c], errors="coerce")
     df["value"] = pd.to_numeric(df["value"], errors="coerce")
     return df.dropna(subset=["end", "filed", "value"])
+
+
+def download_facts_by_cik(client: EdgarClient, ids: dict[str, int], progress: bool = True) -> pd.DataFrame:
+    """ids: data identifier -> CIK. Facts are labelled with the identifier."""
+    frames = []
+    for i, (t, cik) in enumerate(ids.items()):
+        payload = client.company_facts(int(cik))
+        if payload:
+            frames.append(facts_to_long(payload, t))
+        if progress and (i + 1) % 100 == 0:
+            print(f"  EDGAR: {i + 1}/{len(ids)} companies")
+    frames = [f for f in frames if not f.empty]
+    return pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
 
 
 def download_facts(client: EdgarClient, tickers: list[str], progress: bool = True) -> pd.DataFrame:

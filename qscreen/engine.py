@@ -37,6 +37,7 @@ class Snapshot:
     weights: pd.Series
     weights_ungated: pd.Series
     vol: pd.Series
+    coverage: dict = field(default_factory=dict)
 
 
 def select_sector_aware(ranked_names, sector: pd.Series, caps: dict, cap: float, top_n: int) -> list[str]:
@@ -111,6 +112,16 @@ def run_snapshot(data: Data, date: pd.Timestamp, cfg: dict, w_prev: pd.Series | 
     cur, prev = asof_snapshot(data.pit, date, dc["filing_lag_days"], dc["max_staleness_days"])
     f = compute_factors(cur, prev, data.close, data.volume, date, members)
     sector = data.meta["sector"].reindex(f.index).fillna("Unknown")
+    # Coverage: how much of the real index on this date the backtest can actually see.
+    symbols = data.membership.symbols(date)
+    canon = data.membership.canonical
+    last_px = data.close.loc[:date].tail(5).ffill().iloc[-1] if len(data.close.loc[:date]) else pd.Series(dtype=float)
+    coverage = {
+        "index": len(symbols),
+        "resolved": sum(1 for x in symbols if isinstance(canon.get(x, x), str)),
+        "priced": int(sum(1 for m in members if pd.notna(last_px.get(m)))),
+        "fundamentals": int(f["mcap"].notna().sum()) if "mcap" in f else 0,
+    }
 
     keep = ~sector.isin(uc["exclude_sectors"]) & (f["mcap"] >= uc["min_market_cap"]) & (f["addv"] >= uc["min_addv"])
     f = f[keep.fillna(False)]
@@ -128,7 +139,8 @@ def run_snapshot(data: Data, date: pd.Timestamp, cfg: dict, w_prev: pd.Series | 
     w_un = pd.Series(dtype=float)
     if size_ungated:
         w_un, _ = _select_and_size(ranked, data, date, cfg, sector, bench, None)
-    return Snapshot(date, f, s, flags, sector, bench, removed, w, w_un, vol)
+    coverage["scored"] = int(len(scored))
+    return Snapshot(date, f, s, flags, sector, bench, removed, w, w_un, vol, coverage)
 
 
 def rebalance_dates(close: pd.DataFrame, start: str, end: str | None) -> list[pd.Timestamp]:

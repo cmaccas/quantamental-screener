@@ -95,6 +95,7 @@ def build_payload(snap: Snapshot, close: pd.DataFrame, cfg: dict, bt: dict | Non
             "bench_cw": r["bench_cw"].tolist(),
             "bench_ew": r["bench_ew"].tolist(),
             "turnover": r["turnover"].tolist(),
+            "coverage": {k: r[c].tolist() for k, c in (("index", "cov_index"), ("priced", "cov_priced"), ("fundamentals", "cov_fundamentals"))},
             "ic": {c: ic[c].tolist() for c in ic.columns},
             "summary": bt["summary"],
             "gate_log": bt["gate_log"].tail(60).assign(date=lambda d: d["date"].astype(str)).to_dict("records") if len(bt["gate_log"]) else [],

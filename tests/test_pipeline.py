@@ -165,3 +165,102 @@ def test_sector_aware_selection_stays_feasible():
     w = project_constraints(cap_weights(pd.Series(1.0, index=chosen), 0.05), sector, 0.05, caps)
     assert w.sum() == pytest.approx(1, abs=1e-6)
     assert w[sector[chosen] == "Energy"].sum() <= 0.13 + 1e-6
+
+
+# ---------- point-in-time universe ----------
+
+def _write(tmp_path, name, text):
+    p = tmp_path / name
+    p.write_text(text)
+    return str(p)
+
+
+def test_membership_change_log_and_canonical(tmp_path):
+    from qscreen.data.universe import Membership
+
+    log = _write(tmp_path, "m.csv", 'date,added,removed\n2018-01-01,"AAA,BBB,FB,GOOG,GOOGL",\n2020-06-01,CCC,BBB\n2022-06-09,META,FB\n')
+    m = Membership(["AAA", "CCC", "META", "GOOG", "GOOGL", "NEW"], log)
+    assert m.symbols("2019-01-01") == ["AAA", "BBB", "FB", "GOOG", "GOOGL"]
+    assert m.symbols("2021-01-01") == ["AAA", "CCC", "FB", "GOOG", "GOOGL"]
+    assert "NEW" in m.symbols("2023-01-01")          # after the log ends, today's list applies
+    m.canonical = {"FB": "META", "GOOGL": "GOOG", "BBB": None}
+    assert m.members("2019-01-01") == ["AAA", "GOOG", "META"]
+    assert "BBB" not in m.members("2019-01-01")       # unresolved symbol dropped
+    assert set(m.symbols_between("2019-01-01")) >= {"BBB", "FB", "META", "CCC", "NEW"}
+
+
+def test_sync_change_log_roundtrip():
+    import importlib.util, pathlib
+    spec = importlib.util.spec_from_file_location("sync", pathlib.Path(__file__).parents[1] / "scripts" / "sync_membership.py")
+    sync = importlib.util.module_from_spec(spec); spec.loader.exec_module(sync)
+    full = pd.DataFrame({"date": pd.to_datetime(["2009-06-01", "2015-01-02", "2016-03-01"]),
+                         "tickers": ["A,B,BRK.B", "A,B,BRK.B,C", "A,BRK.B,C,D"]})
+    log = sync.to_change_log(full, "2010-01-01")
+    assert log.iloc[0]["added"] == "A,B,BRK-B" and log.iloc[1]["added"] == "C" and log.iloc[2]["removed"] == "B"
+
+
+def test_resolve_paths():
+    from qscreen.data.tickers import resolve, norm_name, parse_cik_lookup
+
+    sec = pd.DataFrame({"ticker": ["AAA", "META", "GOOG", "GOOGL", "OLD"], "cik": [1, 2, 3, 3, 9],
+                        "name": ["Aaa Inc", "Meta Platforms", "Alphabet", "Alphabet", "Someone New Corp"]})
+    idx = parse_cik_lookup("XILINX INC:743988:\nXILINX, INC.:743988:\nAMBIG CO:5:\nAMBIG CORP:6:\n")
+    assert norm_name("Xilinx, Inc.") == "XILINX" and idx["XILINX"] == {743988}
+    r = resolve(["AAA", "FB", "GOOG", "GOOGL", "XLNX", "AMB", "ZZZ", "OLD"], {"AAA", "META", "GOOG", "GOOGL"}, sec,
+                {"FB": "META"}, {"XLNX": "Xilinx", "AMB": "Ambig"}, idx).set_index("symbol")
+    assert r.at["FB", "canonical"] == "META" and r.at["FB", "method"] == "renamed"
+    assert r.at["GOOGL", "canonical"] == r.at["GOOG", "canonical"]          # share classes collapse to one company
+    assert r.at["XLNX", "cik"] == 743988 and r.at["XLNX", "method"] == "name_match"
+    assert r.at["AMB", "method"] == "unresolved"                            # ambiguous name -> not guessed
+    assert pd.isna(r.at["ZZZ", "canonical"])
+    assert bool(r.at["OLD", "check_reuse"])                                 # former member on a live ticker
+
+
+def test_reject_reused_ticker():
+    from qscreen.data.tickers import reject_reused
+
+    res = pd.DataFrame({"symbol": ["DNB", "KEEP"], "canonical": ["DNB", "KEEP"], "cik": [1, 2],
+                        "name": ["x", "y"], "method": ["sec_ticker"] * 2, "check_reuse": [True, True]})
+    facts = pd.DataFrame({"ticker": ["DNB", "KEEP"], "end": pd.to_datetime(["2020-09-30", "2012-12-31"])})
+    out = reject_reused(res, facts, {"DNB": T("2010-01-01"), "KEEP": T("2010-01-01")}, "2017-01-31").set_index("symbol")
+    assert pd.isna(out.at["DNB", "canonical"]) and out.at["DNB", "method"] == "rejected_reused_ticker"
+    assert out.at["KEEP", "canonical"] == "KEEP"
+
+
+def test_sic_sectors():
+    from qscreen.data.tickers import sic_to_sector
+
+    assert sic_to_sector(3674) == "Information Technology"
+    assert sic_to_sector(2834) == "Health Care"
+    assert sic_to_sector(6798) == "Real Estate" and sic_to_sector(6021) == "Financials"
+    assert sic_to_sector(1311) == "Energy" and sic_to_sector(7372) == "Information Technology"
+    assert sic_to_sector(None) == "Unknown"
+
+
+def test_build_universe_offline(monkeypatch, tmp_path):
+    """The live universe step, with network calls replaced by fakes."""
+    import qscreen.data.universe as U
+    from qscreen.cli import build_universe
+    from qscreen.config import load_config
+
+    log = _write(tmp_path, "m.csv", 'date,added,removed\n2016-01-01,"AAA,FB,XLNX,GONE",\n2022-02-14,BBB,XLNX\n2022-06-09,META,FB\n')
+    aliases = _write(tmp_path, "a.csv", "old,new\nFB,META\n")
+    monkeypatch.setattr(U, "fetch_sp500_current", lambda ua: pd.DataFrame(
+        {"ticker": ["AAA", "BBB", "META"], "name": ["Aaa", "Bbb", "Meta"], "sector": ["Industrials", "Energy", "Communication Services"]}))
+    monkeypatch.setattr(U, "fetch_sp500_change_names", lambda ua: {"XLNX": "Xilinx"})
+
+    class FakeClient:
+        def ticker_map(self):
+            return pd.DataFrame({"ticker": ["AAA", "BBB", "META"], "cik": [1, 2, 3], "name": ["Aaa", "Bbb", "Meta"]})
+        def get_text(self, url, name):
+            return "XILINX INC:743988:\n"
+        def submissions(self, cik):
+            return {"name": "XILINX INC", "sic": "3674"}
+
+    cfg = load_config()
+    cfg["universe"]["constituents_history_csv"] = log
+    cfg["universe"]["ticker_aliases_csv"] = aliases
+    m, res, meta = build_universe(FakeClient(), cfg, "ua")
+    r = res.set_index("symbol")
+    assert r.at["FB", "canonical"] == "META" and r.at["XLNX", "canonical"] == "XLNX" and pd.isna(r.at["GONE", "canonical"])
+    assert meta.loc["XLNX", "sector"] == "Information Technology" and meta.loc["META", "sector"] == "Communication Services"

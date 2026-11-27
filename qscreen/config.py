@@ -9,6 +9,7 @@ DEFAULTS: dict = {
     "universe": {
         "source": "sp500_current",
         "constituents_history_csv": "",
+        "ticker_aliases_csv": "data/ticker_aliases.csv",
         "min_market_cap": 2.0e9,
         "min_addv": 20.0e6,
         "exclude_sectors": ["Financials", "Real Estate"],

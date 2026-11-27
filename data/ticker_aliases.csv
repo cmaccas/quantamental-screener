@@ -1,0 +1,30 @@
+# Ticker changes where the company (SEC CIK) stayed the same, so history continues under the new symbol.
+# Only renames are listed here; mergers into a different company are not. An alias is used only if
+# the new symbol is in the SEC's current ticker list. Add rows as the coverage report flags gaps.
+old,new,date,company
+FB,META,2022-06-09,Meta Platforms (formerly Facebook)
+ANTM,ELV,2022-06-28,Elevance Health (formerly Anthem)
+ABC,COR,2023-08-30,Cencora (formerly AmerisourceBergen)
+CTL,LUMN,2020-09-18,Lumen Technologies (formerly CenturyLink)
+BBT,TFC,2019-12-09,Truist Financial (formerly BB&T)
+DISCA,WBD,2022-04-11,Warner Bros. Discovery (formerly Discovery)
+DISCK,WBD,2022-04-11,Warner Bros. Discovery (formerly Discovery class C)
+DWDP,DD,2019-06-03,DuPont de Nemours (formerly DowDuPont)
+UTX,RTX,2020-04-03,RTX (formerly United Technologies)
+HRS,LHX,2019-07-01,L3Harris (formerly Harris)
+SYMC,GEN,2019-11-04,Gen Digital (formerly Symantec)
+NLOK,GEN,2022-11-08,Gen Digital (formerly NortonLifeLock)
+TMK,GL,2019-08-08,Globe Life (formerly Torchmark)
+KORS,CPRI,2019-01-02,Capri Holdings (formerly Michael Kors)
+WLTW,WTW,2022-01-10,Willis Towers Watson
+FBHS,FBIN,2022-12-15,Fortune Brands Innovations (formerly Fortune Brands Home & Security)
+RE,EG,2023-07-10,Everest Group (formerly Everest Re)
+PKI,RVTY,2023-05-16,Revvity (formerly PerkinElmer)
+FLT,CPAY,2024-03-25,Corpay (formerly FleetCor)
+CDAY,DAY,2024-02-01,Dayforce (formerly Ceridian)
+COG,CTRA,2021-10-01,Coterra Energy (formerly Cabot Oil & Gas)
+BHGE,BKR,2019-10-18,Baker Hughes
+BLL,BALL,2022-05-04,Ball Corporation
+ARNC,HWM,2020-04-01,Howmet Aerospace (formerly Arconic Inc.)
+FISV,FI,2023-06-07,Fiserv
+FI,FISV,,Fiserv (applies only if FISV is the current symbol)

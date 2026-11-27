@@ -90,6 +90,10 @@ def run_backtest(data: Data, cfg: dict, progress: bool = True) -> dict:
                 "turnover": to,
                 "n_holdings": int(len(snap.weights)),
                 "n_universe": int(len(universe)),
+                "cov_index": snap.coverage.get("index"),
+                "cov_resolved": snap.coverage.get("resolved"),
+                "cov_priced": snap.coverage.get("priced"),
+                "cov_fundamentals": snap.coverage.get("fundamentals"),
             }
         )
         valid = ru.notna()
@@ -135,6 +139,13 @@ def run_backtest(data: Data, cfg: dict, progress: bool = True) -> dict:
         "benchmark_cw": perf_stats(res["bench_cw"]),
         "benchmark_ew": perf_stats(res["bench_ew"]),
         "avg_turnover": float(res["turnover"].mean()),
+        "coverage": {
+            "index_avg": float(res["cov_index"].mean()),
+            "priced_pct": float((res["cov_priced"] / res["cov_index"]).mean()),
+            "fundamentals_pct": float((res["cov_fundamentals"] / res["cov_index"]).mean()),
+            "priced_pct_first": float(res["cov_priced"].iloc[0] / res["cov_index"].iloc[0]),
+            "priced_pct_last": float(res["cov_priced"].iloc[-1] / res["cov_index"].iloc[-1]),
+        },
         "ic_mean": float(ic_mean),
         "ic_ir": float(ic_mean / ic_sd * np.sqrt(12)) if ic_sd > 0 else None,
         "ic_t": float(ic_mean / ic_sd * np.sqrt(len(ic))) if ic_sd > 0 else None,

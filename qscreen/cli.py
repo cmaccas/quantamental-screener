@@ -56,36 +56,89 @@ def cmd_demo(args) -> None:
     _finish(data, cfg, bt, None, meta, args.out)
 
 
+def build_universe(client, cfg: dict, ua: str):
+    """Point-in-time membership plus a resolved identity (CIK, data ticker, sector) for every
+    symbol that was in the index during the backtest. Returns (membership, resolution, meta)."""
+    from .data.tickers import load_aliases, parse_cik_lookup, resolve, CIK_LOOKUP_URL, sic_to_sector
+    from .data.universe import Membership, fetch_sp500_change_names, fetch_sp500_current
+
+    uc, bc = cfg["universe"], cfg["backtest"]
+    current = fetch_sp500_current(ua)
+    hist = uc["constituents_history_csv"] or None
+    membership = Membership(current["ticker"].tolist(), hist)
+    symbols = membership.symbols_between(bc["start"]) if membership.point_in_time else membership.current
+    sec_map = client.ticker_map()
+    aliases = load_aliases(uc.get("ticker_aliases_csv", "data/ticker_aliases.csv"))
+    res = resolve(symbols, set(membership.current), sec_map, aliases)
+    if (res["method"] == "unresolved").any():
+        names = fetch_sp500_change_names(ua)
+        try:
+            index = parse_cik_lookup(client.get_text(CIK_LOOKUP_URL, "cik-lookup-data.txt"))
+        except Exception as exc:
+            print(f"  (SEC name lookup unavailable: {exc})")
+            index = {}
+        res = resolve(symbols, set(membership.current), sec_map, aliases, names, index)
+
+    cur = current.set_index("ticker")
+    meta = {}
+    for _, r in res.dropna(subset=["canonical"]).iterrows():
+        c = r["canonical"]
+        if c in meta:
+            continue
+        if c in cur.index:
+            meta[c] = (cur.at[c, "name"], cur.at[c, "sector"])
+        elif r["symbol"] in cur.index:
+            meta[c] = (cur.at[r["symbol"], "name"], cur.at[r["symbol"], "sector"])
+        else:
+            sub = client.submissions(int(r["cik"])) or {}
+            meta[c] = (sub.get("name") or r["name"] or c, sic_to_sector(sub.get("sic")))
+    meta_df = pd.DataFrame.from_dict(meta, orient="index", columns=["name", "sector"])
+    meta_df["cik"] = res.dropna(subset=["canonical"]).drop_duplicates("canonical").set_index("canonical")["cik"]
+    meta_df.index.name = "ticker"
+    return membership, res, meta_df
+
+
 def cmd_run(args) -> None:
-    from .data.edgar import EdgarClient, download_facts
+    from .data.edgar import EdgarClient, download_facts_by_cik
     from .data.famafrench import download_factors
     from .data.prices import download_yfinance, load_price_csv
-    from .data.universe import Membership, fetch_sp500_current
+    from .data.tickers import first_member_dates, reject_reused
     from .fundamentals import build_pit
     from .gatekeeper import load_overrides
 
     cfg = load_config(args.config)
-    dc, uc = cfg["data"], cfg["universe"]
+    dc, uc, bc = cfg["data"], cfg["universe"], cfg["backtest"]
     ua = os.environ.get("SEC_USER_AGENT") or dc["sec_user_agent"]
-
-    print("1/5 universe")
-    current = fetch_sp500_current(ua)
-    membership = Membership(current["ticker"].tolist(), uc["constituents_history_csv"] or None)
-    tickers = membership.all_tickers()
-    meta = current.set_index("ticker")[["name", "sector"]].reindex(tickers)
-    meta["name"] = meta["name"].fillna(pd.Series(tickers, index=tickers))
-    meta["sector"] = meta["sector"].fillna("Unknown")
-
-    print(f"2/5 SEC EDGAR fundamentals for {len(tickers)} companies (cached after first run)")
     client = EdgarClient(ua, dc["cache_dir"])
-    pit = build_pit(download_facts(client, tickers))
 
-    print("3/5 prices")
+    print("1/6 universe and ticker resolution")
+    membership, res, meta = build_universe(client, cfg, ua)
+    print("  " + ", ".join(f"{k}: {v}" for k, v in res["method"].value_counts().items()))
+
+    ids = res.dropna(subset=["canonical"]).drop_duplicates("canonical").set_index("canonical")["cik"].astype(int).to_dict()
+    print(f"2/6 SEC EDGAR fundamentals for {len(ids)} companies (cached after first run)")
+    facts = download_facts_by_cik(client, ids)
+    res = reject_reused(res, facts, first_member_dates(membership, res["symbol"]), bc["start"])
+    rejected = res.loc[res["method"] == "rejected_reused_ticker", "symbol"].tolist()
+    if rejected:
+        print(f"  rejected {len(rejected)} reused tickers: {rejected}")
+    membership.canonical = {s: (c if isinstance(c, str) else None) for s, c in zip(res["symbol"], res["canonical"])}
+    used = set(res["canonical"].dropna())
+    facts = facts[facts["ticker"].isin(used)] if not facts.empty else facts
+    pit = build_pit(facts)
+    meta = meta[meta.index.isin(used)]
+
+    print("3/6 prices")
+    tickers = sorted(used)
     if args.prices_csv:
         close, volume = load_price_csv(args.prices_csv)
     else:
         close, volume = download_yfinance(tickers, dc["price_history_start"], dc["cache_dir"])
+    no_price = sorted(set(tickers) - set(close.dropna(axis=1, how="all").columns))
     close = close.dropna(axis=1, how="all")
+    former = set(res.loc[~res["symbol"].isin(membership.current), "canonical"].dropna())
+    print(f"  no price history for {len(no_price)} of {len(tickers)} companies "
+          f"({len(former & set(no_price))} of {len(former)} former members)")
 
     data = Data(pit=pit, close=close, volume=volume.reindex(columns=close.columns), meta=meta,
                 membership=membership, overrides=load_overrides(args.overrides))
@@ -93,26 +146,48 @@ def cmd_run(args) -> None:
     bt = None
     ff = None
     if not args.no_backtest:
-        print("4/5 backtest")
+        print("4/6 backtest")
         bt = run_backtest(data, cfg)
         try:
             ff = download_factors(dc["cache_dir"])
         except Exception as exc:  # network hiccup should not kill the run
             print(f"  (Fama-French download failed: {exc}; using in-universe style factors only)")
 
-    print("5/5 export")
+    print("5/6 export")
+    pit_u = membership.point_in_time
+    counts = res["method"].value_counts().to_dict()
+    n_former = int((~res["symbol"].isin(membership.current)).sum())
     notes = [
         "Fundamentals: SEC EDGAR XBRL filings, point-in-time by filing date (first-reported values, no restatements).",
-        "Prices: yfinance adjusted closes.",
+        "Prices: yfinance adjusted closes. Free price data mostly lacks companies that were acquired or went bankrupt.",
     ]
-    if not membership.point_in_time:
+    if pit_u:
+        last = membership.last_history_date.date()
+        notes.append(
+            f"Universe: S&P 500 members as of each rebalance date (history from the fja05680/sp500 dataset through {last}; "
+            f"today's Wikipedia list after that). {n_former} former members since {bc['start'][:4]} are included where data allows."
+        )
+        if bt:
+            c = bt["summary"]["coverage"]
+            notes.append(
+                f"Coverage: on average {c['priced_pct']:.0%} of each month's index members had usable prices "
+                f"({c['priced_pct_first']:.0%} at the start of the test, {c['priced_pct_last']:.0%} at the end). "
+                "The missing names are mostly companies later acquired or delisted, so some survivorship bias remains."
+            )
+    else:
         notes.append("SURVIVORSHIP BIAS: backtest uses today's S&P 500 members for all history. Supply a historical constituents file for an unbiased test.")
+    resolution = res.assign(priced=res["canonical"].isin(close.columns))[["symbol", "canonical", "method", "priced"]]
+    resolution = resolution[~resolution["symbol"].isin(membership.current)]
     meta_block = {
         "mode": "live",
         "title": "Quantamental Screener",
-        "universe_label": "S&P 500" + ("" if membership.point_in_time else " (current members)"),
-        "point_in_time_universe": membership.point_in_time,
+        "universe_label": "S&P 500" + (" (point-in-time membership)" if pit_u else " (current members)"),
+        "point_in_time_universe": pit_u,
         "notes": notes,
+        "resolution": {
+            "counts": {str(k): int(v) for k, v in counts.items()},
+            "former_members": resolution.where(resolution.notna(), None).to_dict("records"),
+        },
     }
     _finish(data, cfg, bt, ff, meta_block, args.out)
 
