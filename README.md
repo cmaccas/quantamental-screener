@@ -17,6 +17,15 @@ The design question behind it is the one a PM interviewer asks: *does this add a
 | Backtest | Monthly walk-forward rebalancing, drifted weights, turnover costs, ICs, quintile spreads, cap- and equal-weighted benchmarks | Evidence, not anecdotes |
 | Attribution | Regression on Fama-French 5 + momentum with Newey-West t-stats | Separates alpha from factor beta |
 
+## Rate a portfolio
+
+The site's **Rate a portfolio** tab scores an uploaded portfolio on this methodology. Upload a CSV or Excel export from a broker (including the HTML-table ".xls" files some platforms produce), or paste tickers with values or weights. Everything runs in the browser, and holdings are never uploaded.
+
+* **True exposure:** each recognised US stock ETF (about 140, listed in `data/rating_etfs.csv`) is broken into its latest SEC N-PORT holdings. A stock held directly and the same stock inside funds count as one exposure.
+* **Broader coverage:** besides the S&P 500, about 650 more US-listed companies above $1B market cap are scored against the S&P 500's sector distributions, so all scores share one scale.
+* **Output:** a grade versus the cap-weighted S&P 500 (excluding financials and real estate), pillar scores, sector mix, estimated volatility, concentration, fund overlap, red flags, the biggest drags and lifts, and every unrated position with the reason (bonds, commodities, crypto, international, leveraged/derivative funds, financials, foreign filers, small caps).
+* **Caveat:** a grade describes how this methodology sees the holdings. The methodology's own backtest evidence is weak, so it isn't a forecast or advice.
+
 ## Quick start
 
 ```bash

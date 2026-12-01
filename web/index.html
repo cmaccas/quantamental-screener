@@ -105,6 +105,15 @@ details{margin-top:18px}summary{cursor:pointer;font-weight:600}
 textarea{width:100%;min-height:72px}
 .method li{margin-bottom:8px;max-width:80ch}
 .empty{padding:24px;text-align:center;color:var(--muted)}
+.drop{border:2px dashed var(--plane2);border-radius:8px;padding:22px;text-align:center;background:var(--plane)}
+.drop.over{border-color:var(--s1)}
+.grade{display:flex;gap:18px;align-items:center;flex-wrap:wrap}
+.grade .letter{font-size:64px;line-height:1;font-weight:700;width:88px;height:88px;display:grid;place-items:center;border:3px solid var(--ink);border-radius:8px}
+.pill{display:inline-block;font-size:12px;font-weight:600;padding:1px 7px;border-radius:3px;background:var(--plane2);white-space:nowrap}
+.pill.ok{background:var(--s1);color:#fff}.pill.lt{background:var(--s3);color:#fff}
+.dumb{position:relative;height:22px;background:var(--plane);border-radius:3px}
+.dumb s{position:absolute;left:50%;top:0;bottom:0;width:1px;background:var(--muted)}
+.dumb i{position:absolute;top:5px;width:12px;height:12px;border-radius:50%;transform:translateX(-6px)}
 .err{background:var(--plane);border:1px solid var(--neg);padding:14px;border-radius:6px;margin:16px 0}
 @media(max-width:900px){.grid2{grid-template-columns:minmax(0,1fr)}#controls{order:2}.cols{grid-template-columns:minmax(0,1fr)}.detail{position:static}}
 @media(max-width:600px){.nm{max-width:14ch}.barcell{width:28%}.secrow{grid-template-columns:7em minmax(0,1fr) 4em}.book .hide-s,.tbl .hide-s{display:none}h1{max-width:none}}
@@ -122,7 +131,7 @@ textarea{width:100%;min-height:72px}
   </div>
 </header>
 <nav aria-label="Views"><div class="wrap" id="tabs">
-  <a href="#portfolio">Portfolio</a><a href="#screen">Screen</a><a href="#backtest">Backtest</a><a href="#attribution">Attribution</a><a href="#journal">Journal</a><a href="#method">Method</a>
+  <a href="#portfolio">Portfolio</a><a href="#rate">Rate a portfolio</a><a href="#screen">Screen</a><a href="#backtest">Backtest</a><a href="#attribution">Attribution</a><a href="#journal">Journal</a><a href="#method">Method</a>
 </div></nav>
 <main class="wrap">
   <div id="msg"></div>
@@ -159,6 +168,26 @@ textarea{width:100%;min-height:72px}
         </div>
       </div>
     </div>
+  </section>
+
+  <section id="v-rate">
+    <h2>Rate a portfolio</h2>
+    <p class="lead">Upload holdings and see how they score on this methodology, measured on what you actually own. Funds are looked through to their SEC-reported holdings, so Apple held directly and Apple inside QQQM count as one exposure. Your file is read in this browser only: it isn't uploaded or stored.</p>
+    <div class="grid2" style="grid-template-columns:minmax(0,1fr) minmax(0,1fr);margin-bottom:22px">
+      <div>
+        <label class="drop" id="drop" for="pfile" style="display:block;cursor:pointer">
+          <b>Choose a holdings file</b> or drop it here<br><span class="note">CSV or Excel exports from most brokers (including .xls files that are really web tables). Needs a ticker/symbol column and a value, quantity or weight column.</span>
+          <input id="pfile" type="file" accept=".csv,.txt,.tsv,.xls,.xlsx,.htm,.html" hidden>
+        </label>
+        <p class="note" id="rate-status"></p>
+      </div>
+      <div>
+        <label for="ppaste" class="note" style="display:block;margin-bottom:4px">Or paste holdings, one per line: ticker and value or weight</label>
+        <textarea id="ppaste" rows="5" placeholder="AAPL, 5000&#10;VOO, 8000&#10;QQQM 12%"></textarea>
+        <div class="filters" style="margin:8px 0 0"><button type="button" id="prate">Rate pasted holdings</button><button type="button" id="psample">Try a sample portfolio</button></div>
+      </div>
+    </div>
+    <div id="rate-out"></div>
   </section>
 
   <section id="v-screen">
@@ -228,6 +257,8 @@ textarea{width:100%;min-height:72px}
       <li><b>Sizing.</b> Score-tilted inverse volatility with an exact water-filling name cap, then a projection onto sector caps of benchmark weight + band. An optional mean-variance mode uses Ledoit-Wolf covariance, Grinold alphas (IC × vol × score) and a turnover cap.</li>
       <li><b>Backtest.</b> Monthly walk-forward rebalancing with drifted weights between rebalances, turnover-based costs, and comparison against cap- and equal-weighted universe benchmarks. It also reports ICs, quintile spreads and attribution to Fama-French 5 + momentum.</li>
     </ol>
+    <h3 style="margin-top:22px">Portfolio rating</h3>
+    <p style="max-width:80ch">The Rate a portfolio tab measures a portfolio on what it really owns. Recognised US stock ETFs are broken into their latest SEC N-PORT holdings. Besides the S&amp;P 500, about 650 more US-listed companies above $1B market cap are scored against the S&amp;P 500's sector distributions, so every score is on one scale. The grade compares the exposure-weighted composite with the cap-weighted S&amp;P 500 (both excluding financials and real estate). It describes how this methodology sees the holdings; it is not a forecast or advice.</p>
     <details><summary>Load data from your own pipeline run</summary>
       <p class="note">Run <code>qscreen run --config config.toml</code>, then click “Load pipeline output” and choose <code>web/data/screener_output.json</code>. A deployed site reads that file automatically. Files are read in your browser and never uploaded.</p>
     </details>
@@ -250,12 +281,13 @@ const PILL = { quality: 'Q', value: 'V', momentum: 'M' };
 const MLAB = { roic: 'ROIC', accruals: 'Accruals', net_debt_ebitda: 'Net debt / EBITDA', fcf_yield: 'FCF yield', ebit_yield: 'EBIT yield', mom_12_1: 'Momentum 12-1', margin_chg: 'Margin change' };
 
 /* ---------- views ---------- */
-const VIEWS = ['portfolio', 'screen', 'backtest', 'attribution', 'journal', 'method'];
+const VIEWS = ['portfolio', 'rate', 'screen', 'backtest', 'attribution', 'journal', 'method'];
 function route() {
   const v = VIEWS.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'portfolio';
   VIEWS.forEach(n => $('#v-' + n).classList.toggle('on', n === v));
   document.querySelectorAll('#tabs a').forEach(a => a.toggleAttribute('aria-current', a.getAttribute('href') === '#' + v));
   if (v === 'backtest') requestAnimationFrame(drawCharts);
+  if (v === 'rate') ratingData();
 }
 addEventListener('hashchange', route);
 
@@ -522,6 +554,186 @@ function renderCoverage() {
     <div class="scroll"><table class="tbl" style="cursor:default;max-width:640px"><thead><tr><th>How identified</th><th class="num">Companies</th><th class="num">With prices</th></tr></thead><tbody>${groups.map(([k, n, p]) => `<tr><td>${esc(lab[k])}</td><td class="num">${n}</td><td class="num">${p}</td></tr>`).join('')}</tbody></table></div>
     <details><summary>List every former member</summary><p class="note">${fm.map(r => `${esc(r.symbol)}${r.canonical && r.canonical !== r.symbol ? ' → ' + esc(r.canonical) : ''}${r.priced ? '' : ' (no prices)'}`).join(', ')}</p></details>${chart}`;
 }
+
+/* ---------- portfolio rating ---------- */
+let RD = null, RDp = null;
+const MONEY_MARKET = new Set(['SPAXX', 'FDRXX', 'FZFXX', 'SWVXX', 'SNVXX', 'SNSXX', 'VMFXX', 'VMRXX', 'VUSXX', 'TTTXX', 'CASH', 'CORE', 'MMDA']);
+const KIND_WHY = { bond: 'Bond fund: outside this stock methodology', commodity: 'Commodity fund: outside this stock methodology', crypto: 'Crypto fund: outside this stock methodology',
+  intl: 'International stock fund: non-US companies aren\'t scored', multi: 'Multi-asset fund: outside this stock methodology', leveraged: 'Leveraged or inverse fund: built from derivatives, not rated' };
+function ratingData() {
+  if (RD) return Promise.resolve(RD);
+  if (!RDp) RDp = fetch('data/rating_data.json').then(r => r.ok ? r.json() : { ext_stocks: [], ext_unrated: {}, funds: {} }).catch(() => ({ ext_stocks: [], ext_unrated: {}, funds: {} })).then(d => (RD = d));
+  return RDp;
+}
+function loadSheetJS() {
+  if (window.XLSX) return Promise.resolve();
+  return new Promise((res, rej) => { const sc = document.createElement('script'); sc.src = 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js'; sc.onload = res; sc.onerror = () => rej(new Error('Could not load the spreadsheet reader. Paste the holdings instead.')); document.head.appendChild(sc) });
+}
+const num = v => { if (v == null || v === '') return NaN; if (typeof v === 'number') return v; let t = String(v).trim(); const neg = /^\(.*\)$/.test(t); t = t.replace(/[$,%()\s]/g, ''); const x = parseFloat(t); return neg ? -x : x };
+function parseRows(rows) {
+  rows = rows.filter(r => r && r.some(c => String(c ?? '').trim() !== ''));
+  const low = r => r.map(c => String(c ?? '').trim().toLowerCase());
+  let h = -1;
+  for (let i = 0; i < Math.min(rows.length, 20); i++) if (low(rows[i]).some(c => /^(symbol|ticker|security symbol|symbol\/cusip)$/.test(c))) { h = i; break }
+  let col = { t: 0, amt: 1 }, kind = 'auto';
+  if (h >= 0) {
+    const H = low(rows[h]); const find = (re, not) => H.findIndex(c => re.test(c) && !(not && not.test(c)));
+    col = { t: find(/^(symbol|ticker|security symbol|symbol\/cusip)$/), val: find(/^(market value|current value|value|mkt val|market value \(\$\)|value \(\$\)|total value|current market value)$/, /change|local|cost|%/),
+      w: find(/(^weight|% of (account|portfolio|total)|^allocation|^percent( of)?)/, /change/), q: find(/^(quantity|shares|qty|units)$/), px: find(/^(price|last price|current price|market price)$/, /change|local|unit cost/),
+      d: find(/^(description|name|security|security description|security name)$/), ac: find(/asset class|security type|^type$/) };
+    rows = rows.slice(h + 1);
+  }
+  const out = [];
+  for (const r of rows) {
+    let t = String(r[col.t] ?? '').trim().toUpperCase().replace(/\*+$/, '');
+    const desc = col.d >= 0 ? String(r[col.d] ?? '') : '', ac = col.ac >= 0 ? String(r[col.ac] ?? '') : '';
+    let amount = NaN, basis = '';
+    if (col.val >= 0) { amount = num(r[col.val]); basis = 'value' }
+    if (!(amount > 0) && col.q >= 0) { const q = num(r[col.q]), px = col.px >= 0 ? num(r[col.px]) : NaN; if (q > 0 && px > 0) { amount = q * px; basis = 'value' } else if (q > 0) { amount = q; basis = 'shares' } }
+    if (!(amount > 0) && col.w >= 0) { amount = num(r[col.w]); basis = 'weight' }
+    if (h < 0) { const parts = r.map(c => String(c ?? '').trim()).filter(Boolean); t = (parts[0] || '').toUpperCase(); amount = num(parts[1]); basis = /%/.test(parts[1] || '') ? 'weight' : 'value' }
+    const isCash = /cash|money market/i.test(ac) || MONEY_MARKET.has(t) || (!t && /dollar|cash/i.test(desc));
+    if (!t && !isCash) continue;
+    if (t && !/^[A-Z][A-Z0-9.\-\/]{0,9}$/.test(t)) continue;
+    if (/^(TOTAL|ACCOUNT TOTAL|PENDING)/.test(t)) continue;
+    if (!(amount > 0)) continue;
+    out.push({ t: isCash && !t ? 'CASH' : t.replace(/[.\/]/g, '-'), desc, ac, amount, basis, cash: isCash });
+  }
+  // shares-only rows: value them at our latest price where we know it
+  return out;
+}
+function parseText(text) { return parseRows(text.split(/\r?\n/).map(l => l.split(/\t|,|;|\s{2,}|\s(?=[\d$(])/).map(c => c.trim()))) }
+async function parseFile(file) {
+  await loadSheetJS();
+  const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' });
+  const ws = wb.Sheets[wb.SheetNames[0]];
+  return parseRows(XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: '' }));
+}
+function rate(rows, R) {
+  const alias = D.aliases || {}, core = new Map(D.stocks.map(s => [s.t, s])), ext = new Map((R.ext_stocks || []).map(s => [s.t, s]));
+  const stock = t => core.get(t) || ext.get(t);
+  rows.forEach(r => { if (r.basis === 'shares') { const s = stock(alias[r.t] || r.t); r.amount = s?.px ? r.amount * s.px : NaN; r.basis = 'value' } });
+  const merged = new Map();
+  rows.filter(r => r.amount > 0).forEach(r => { const k = r.t; const m = merged.get(k); if (m) m.amount += r.amount; else merged.set(k, { ...r }) });
+  const pos = [...merged.values()], V = pos.reduce((a, r) => a + r.amount, 0);
+  const exp = new Map(); // ticker -> {direct, via:{fund:amt}}
+  const add = (t, amt, via) => { const e = exp.get(t) || { direct: 0, via: {} }; if (via) e.via[via] = (e.via[via] || 0) + amt; else e.direct += amt; exp.set(t, e) };
+  const funds = [];
+  for (const p of pos) {
+    p.w = p.amount / V;
+    const t = alias[p.t] || p.t, f = R.funds?.[p.t], s = stock(t);
+    if (p.cash) { p.status = 'cash'; p.why = 'Cash'; continue }
+    if (s) { p.status = 'rated'; p.score = s.comp; p.name = s.n; add(t, p.amount); continue }
+    if (f) {
+      p.kind = f.kind; p.name = f.fund_name || p.desc;
+      if (KIND_WHY[f.kind]) { p.status = 'unrated'; p.why = KIND_WHY[f.kind]; continue }
+      if (f.status === 'derivatives') { p.status = 'unrated'; p.why = `Uses derivatives (${f.derivative_pct?.toFixed(0)}% of assets): not rated`; continue }
+      if (!f.holdings?.length) {
+        const big = Object.entries(f.unrated || {}).sort((a, b) => b[1] - a[1])[0];
+        p.status = 'unrated';
+        p.why = f.status === 'no_filing' ? 'No public holdings filing (unit trust, grantor trust or new fund)' : big && big[1] > 30 ? `Holdings are mostly ${big[0].toLowerCase()}, which aren't scored` : f.status === 'error' ? 'Holdings filing could not be read' : 'No scoreable holdings in its latest filing';
+        continue;
+      }
+      p.status = 'fund'; p.coverage = f.coverage; p.lt = f;
+      let sc = 0, sw = 0; f.holdings.forEach(([h, pct]) => { add(h, p.amount * pct / 100, p.t); const st = stock(h); if (st) { sc += st.comp * pct; sw += pct } });
+      p.score = sw ? sc / sw : null; funds.push(p); continue;
+    }
+    const u = D.unrated?.[t] || R.ext_unrated?.[t];
+    p.status = 'unrated'; p.name = u?.n || p.desc;
+    p.why = u ? u.why : /\b(ETF|FUND|TRUST|TR|SHARES|PORTFOLIO)\b/i.test(p.desc) ? 'Fund not in the recognised list yet' : 'Not covered: foreign filer, very small, or not found in SEC data';
+  }
+  const E = [...exp.entries()].map(([t, e]) => { const s = stock(t); const via = Object.values(e.via).reduce((a, b) => a + b, 0); return { t, s, direct: e.direct, viaAmt: via, via: e.via, amt: e.direct + via } }).filter(x => x.s).sort((a, b) => b.amt - a.amt);
+  const Er = E.reduce((a, x) => a + x.amt, 0);
+  const wavg = (arr, f, wf) => { let a = 0, w = 0; arr.forEach(x => { const v = f(x); if (v != null && isFinite(v)) { a += v * wf(x); w += wf(x) } }); return w ? a / w : null };
+  const port = { comp: wavg(E, x => x.s.comp, x => x.amt) };
+  ['quality', 'value', 'momentum'].forEach(k => port[k] = wavg(E, x => x.s.p?.[k], x => x.amt));
+  const bench = { comp: wavg(D.stocks, s => s.comp, s => s.mcap || 0) };
+  ['quality', 'value', 'momentum'].forEach(k => bench[k] = wavg(D.stocks, s => s.p?.[k], s => s.mcap || 0));
+  // risk of the rated part
+  const K = E[0]?.s.b?.length || 0, fac = new Array(K).fill(0); let idio = 0;
+  E.forEach(x => { const w = x.amt / Er; (x.s.b || []).forEach((b, k) => fac[k] += b * w); idio += w * w * (x.s.d || 0) });
+  const vol = Math.sqrt(fac.reduce((a, b) => a + b * b, 0) + idio);
+  const sectors = {}; E.forEach(x => sectors[x.s.s] = (sectors[x.s.s] || 0) + x.amt / Er);
+  const effN = 1 / E.reduce((a, x) => a + (x.amt / Er) ** 2, 0);
+  const flagged = E.filter(x => (x.s.flags || []).length >= 2).reduce((a, x) => a + x.amt, 0) / (Er || 1);
+  const overlaps = [];
+  for (let i = 0; i < funds.length; i++) for (let j = i + 1; j < funds.length; j++) {
+    const a = new Map(funds[i].lt.holdings), b = funds[j].lt.holdings; let o = 0; b.forEach(([h, pct]) => { if (a.has(h)) o += Math.min(pct, a.get(h)) });
+    if (o >= 40) overlaps.push([funds[i].t, funds[j].t, o]);
+  }
+  overlaps.sort((x, y) => y[2] - x[2]);
+  const held = new Set(E.filter(x => x.direct > 0).map(x => x.t));  // suggest names not already held directly
+  const contrib = E.map(x => ({ ...x, c: (x.s.comp - bench.comp) * x.amt / Er })).sort((a, b) => a.c - b.c);
+  const alts = sec => [...D.stocks, ...(R.ext_stocks || [])].filter(s => s.s === sec && !held.has(s.t) && s.comp != null && (s.mcap || 0) > 5e9).sort((a, b) => b.comp - a.comp).slice(0, 3);
+  return { pos, V, E, Er, port, bench, vol, sectors, effN, flagged, overlaps, weakest: contrib.slice(0, 5).filter(x => x.c < 0), strongest: contrib.slice(-5).reverse().filter(x => x.c > 0), alts, funds };
+}
+const GRADES = [[0.5, 'A', 'well above'], [0.2, 'B', 'above'], [-0.2, 'C', 'in line with'], [-0.5, 'D', 'below'], [-9, 'F', 'well below']];
+function renderRating(res, label) {
+  const { pos, V, E, Er, port, bench } = res, cov = Er / V, diff = port.comp - bench.comp;
+  if (!E.length) { $('#rate-out').innerHTML = `<div class="err">None of these ${pos.length} holdings could be rated. ${esc(pos.slice(0, 3).map(p => p.t + ': ' + (p.why || '')).join('; '))}</div>`; return }
+  const g = GRADES.find(x => diff >= x[0]);
+  const bench_s = {}; const mc = D.stocks.reduce((a, s) => a + (s.mcap || 0), 0); D.stocks.forEach(s => bench_s[s.s] = (bench_s[s.s] || 0) + (s.mcap || 0) / mc);
+  const dumb = (k, l) => { const a = port[k], b = bench[k]; const x = v => 50 + Math.max(-1.5, Math.min(1.5, v)) / 1.5 * 50;
+    return `<div class="zrow" style="grid-template-columns:7em minmax(0,1fr) 9em"><span>${l}</span><div class="dumb"><s></s><i style="left:${x(b)}%;background:var(--muted)"></i><i style="left:${x(a)}%;background:var(--s1)"></i></div><span class="num">${f2(a)} vs ${f2(b)}</span></div>` };
+  const secs = Object.keys({ ...bench_s, ...res.sectors }).sort((a, b) => (res.sectors[b] || 0) - (res.sectors[a] || 0));
+  const smx = Math.max(...secs.map(s => Math.max(res.sectors[s] || 0, bench_s[s] || 0)), .05);
+  const grp = {}; pos.filter(p => p.status === 'unrated' || p.status === 'cash').forEach(p => { (grp[p.why] = grp[p.why] || []).push(p) });
+  const statusCell = p => p.status === 'rated' ? `<span class="pill ok">Rated</span>` : p.status === 'fund' ? `<span class="pill lt">Looked through · ${pct(p.coverage, 0)} scored</span>` : `<span class="note">${esc(p.why)}</span>`;
+  const sumText = `Portfolio rating (${label}): grade ${g[1]}. Score ${f2(port.comp)} vs ${f2(bench.comp)} for the S&P 500 (ex financials and real estate, cap-weighted). Quality ${f2(port.quality)}, value ${f2(port.value)}, momentum ${f2(port.momentum)}. ${pct(cov, 0)} of the portfolio's value could be rated after looking through funds. Ratings describe the methodology's view; its backtest evidence is weak (mean IC ${f2(D.backtest?.summary?.ic_mean, 3)}).`;
+  $('#rate-out').innerHTML = `
+    <div class="cols">
+      <div class="panel">
+        <div class="grade"><div class="letter">${g[1]}</div><div><h3 style="font-size:20px;margin:0">Rated ${g[2]} the S&amp;P 500</h3>
+          <p class="note" style="margin:4px 0 0">Score ${f2(port.comp)} vs ${f2(bench.comp)} for the cap-weighted S&amp;P 500 (excluding financials and real estate, which the method doesn't score). Based on ${pct(cov, 0)} of the portfolio's ${'$' + Math.round(V).toLocaleString()} after looking through funds.</p></div></div>
+        <h3 style="margin-top:16px">Pillars vs the S&amp;P 500</h3>
+        <div class="legend"><span><i style="background:var(--s1);border-radius:50%"></i>Your portfolio</span><span><i style="background:var(--muted);border-radius:50%"></i>S&amp;P 500</span></div>
+        ${dumb('comp', 'Composite')}${dumb('quality', 'Quality')}${dumb('value', 'Value')}${dumb('momentum', 'Momentum')}
+        <p class="note">Grades compare the portfolio's composite with the index's: A ≥ +0.5, B ≥ +0.2, C within ±0.2, D ≥ −0.5, F below. A grade describes how this methodology sees the holdings, not a forecast: its backtest signal is weak (mean IC ${f2(D.backtest?.summary?.ic_mean, 3)}, t = ${f2(D.backtest?.summary?.ic_t, 1)}). Not investment advice.</p>
+        <button type="button" id="rate-copy">Copy summary</button> <span class="note" id="rate-copied"></span>
+      </div>
+      <div>
+        <div class="stats" style="grid-template-columns:repeat(3,minmax(0,1fr))">
+          <div><b>${pct(cov, 0)}</b><span>Of value rated</span></div><div><b>${pct(res.vol)}</b><span>Volatility, rated part</span></div><div><b>${f2(res.effN, 0)}</b><span>Effective stocks</span></div>
+          <div><b>${pct(E.slice(0, 10).reduce((a, x) => a + x.amt, 0) / Er, 0)}</b><span>Top 10 exposures</span></div><div><b>${pos.length}</b><span>Positions uploaded</span></div><div><b>${pct(res.flagged, 0)}</b><span>With 2+ red flags</span></div>
+        </div>
+        <h3>Sectors vs the S&amp;P 500 (rated part)</h3>
+        ${secs.map(s => `<div class="secrow"><span>${esc(s)}</span><div class="secbar"><i style="width:${(res.sectors[s] || 0) / smx * 100}%"></i><u style="width:${(bench_s[s] || 0) / smx * 100}%"></u></div><span class="num">${pct(res.sectors[s] || 0)}</span></div>`).join('')}
+        ${res.overlaps.length ? `<p class="note"><b>Overlapping funds:</b> ${res.overlaps.slice(0, 4).map(([a, b, o]) => `${esc(a)} and ${esc(b)} share ${o.toFixed(0)}% of holdings`).join('; ')}.</p>` : ''}
+      </div>
+    </div>
+    <div class="cols" style="margin-top:24px">
+      <div><h3>Dragging the score down</h3><p class="note" style="margin-top:0">Largest exposures scoring below the index, with the highest-scored sector peers (over $5B) you don't hold directly. These show how the method ranks companies, not recommendations.</p>
+        ${res.weakest.length ? res.weakest.map(x => `<p style="margin:0 0 10px"><b>${esc(x.t)}</b> ${esc(x.s.n)} · ${pct(x.amt / V)} of portfolio · score ${f2(x.s.comp)}<br><span class="note">${esc(x.s.s)} peers: ${res.alts(x.s.s).map(a => `${esc(a.t)} (${f2(a.comp)})`).join(', ') || '–'}</span></p>`).join('') : '<p class="note">No large exposure scores below the index.</p>'}</div>
+      <div><h3>Lifting the score</h3><p class="note" style="margin-top:0">Largest exposures scoring above the index.</p>
+        ${res.strongest.map(x => `<p style="margin:0 0 10px"><b>${esc(x.t)}</b> ${esc(x.s.n)} · ${pct(x.amt / V)} of portfolio · score ${f2(x.s.comp)}</p>`).join('') || '<p class="note">None.</p>'}</div>
+    </div>
+    <h3 style="margin-top:24px">What you really own (top 25, after looking through funds)</h3>
+    <div class="scroll"><table class="tbl" style="cursor:default"><thead><tr><th>Company</th><th class="num">Total</th><th class="num">Direct</th><th class="num">Via funds</th><th class="num">Score</th><th class="num hide-s">Qual</th><th class="num hide-s">Value</th><th class="num hide-s">Mom</th><th>Flags</th></tr></thead><tbody>
+    ${E.slice(0, 25).map(x => `<tr><td><span class="tk">${esc(x.t)}</span><span class="nm">${esc(x.s.n)}${x.s.ext ? ' · outside S&amp;P 500' : ''}</span></td><td class="num"><b>${pct(x.amt / V, 2)}</b></td><td class="num">${x.direct ? pct(x.direct / V, 2) : ''}</td><td class="num" title="${esc(Object.entries(x.via).map(([f, a]) => f + ' ' + pct(a / V, 2)).join(', '))}">${x.viaAmt ? pct(x.viaAmt / V, 2) : ''}</td><td class="num">${f2(x.s.comp)}</td><td class="num hide-s">${f2(x.s.p?.quality)}</td><td class="num hide-s">${f2(x.s.p?.value)}</td><td class="num hide-s">${f2(x.s.p?.momentum)}</td><td>${(x.s.flags || []).length ? `<span class="flag" title="${esc(x.s.flags.map(k => D.flag_labels[k]).join('; '))}">${x.s.flags.length}</span>` : ''}</td></tr>`).join('')}</tbody></table></div>
+    <h3 style="margin-top:24px">Your positions</h3>
+    <div class="scroll"><table class="tbl" style="cursor:default"><thead><tr><th>Position</th><th class="num">Value</th><th class="num">Weight</th><th class="num">Score</th><th>Status</th></tr></thead><tbody>
+    ${pos.slice().sort((a, b) => b.amount - a.amount).map(p => `<tr><td><span class="tk">${esc(p.t)}</span><span class="nm">${esc(p.name || p.desc || '')}</span></td><td class="num">${'$' + Math.round(p.amount).toLocaleString()}</td><td class="num">${pct(p.w)}</td><td class="num">${p.score == null ? '' : f2(p.score)}</td><td>${statusCell(p)}</td></tr>`).join('')}</tbody></table></div>
+    <details><summary>Not rated: ${pct(pos.filter(p => p.status === 'unrated' || p.status === 'cash').reduce((a, p) => a + p.w, 0), 0)} of the portfolio, by reason</summary>
+      ${Object.entries(grp).sort((a, b) => b[1].reduce((s, p) => s + p.w, 0) - a[1].reduce((s, p) => s + p.w, 0)).map(([why, ps]) => `<p style="margin:8px 0"><b>${esc(why)}</b> · ${pct(ps.reduce((a, p) => a + p.w, 0))}<br><span class="note">${ps.map(p => esc(p.t)).join(', ')}</span></p>`).join('')}
+      <p class="note">Inside looked-through funds, holdings that are financials, real estate, non-US or below the size floor are also unscored; the coverage figure above accounts for them.</p></details>`;
+  $('#rate-copy').onclick = async () => { try { await navigator.clipboard.writeText(sumText); $('#rate-copied').textContent = 'Copied.' } catch { $('#rate-copied').textContent = 'Copy was blocked by the browser.' } };
+}
+async function runRating(getRows, label) {
+  $('#rate-status').textContent = 'Reading…';
+  try {
+    const [rows, R] = await Promise.all([getRows(), ratingData()]);
+    if (!rows.length) throw new Error('No holdings found. The file needs a ticker or symbol column plus a value, quantity or weight column.');
+    renderRating(rate(rows, R), label);
+    $('#rate-status').textContent = `${rows.length} positions read from ${label}.` + (R.demo ? ' Demo data: ratings use fictional companies, so real tickers mostly show as not covered.' : '');
+  } catch (e) { $('#rate-status').textContent = ''; $('#rate-out').innerHTML = `<div class="err">${esc(e.message)}</div>` }
+}
+$('#pfile').addEventListener('change', e => { const f = e.target.files[0]; if (f) runRating(() => parseFile(f), f.name) });
+const dz = $('#drop');
+['dragenter', 'dragover'].forEach(ev => dz.addEventListener(ev, e => { e.preventDefault(); dz.classList.add('over') }));
+['dragleave', 'drop'].forEach(ev => dz.addEventListener(ev, e => { e.preventDefault(); dz.classList.remove('over') }));
+dz.addEventListener('drop', e => { const f = e.dataTransfer.files[0]; if (f) runRating(() => parseFile(f), f.name) });
+$('#prate').addEventListener('click', () => runRating(async () => parseText($('#ppaste').value), 'pasted holdings'));
+$('#psample').addEventListener('click', () => { $('#ppaste').value = 'AAPL, 6000\nMSFT, 5000\nNVDA, 4000\nVOO, 9000\nQQQM, 7000\nSCHD, 3000\nJPM, 2500\nRKLB, 1200\nTQQQ, 1000\nBND, 4000\nGLD, 1500\nSPAXX, 800'; runRating(async () => parseText($('#ppaste').value), 'the sample portfolio') });
 
 /* ---------- boot ---------- */
 function setControls(c) {

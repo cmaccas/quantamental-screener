@@ -70,20 +70,33 @@ def size_prefilter(client, companies: pd.DataFrame, min_float: float, min_assets
     return c[keep]
 
 
+def _parallel(fn, items, workers=6, label="", every=250):
+    """Run fn over items with a few threads; the client's shared throttle keeps SEC's rate limit."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    out = {}
+    with ThreadPoolExecutor(max_workers=workers) as ex:
+        for i, (k, v) in enumerate(zip(items, ex.map(fn, items))):
+            out[k] = v
+            if label and (i + 1) % every == 0:
+                print(f"  {label}: {i + 1}/{len(items)}")
+    return out
+
+
 def company_sectors(client, ciks, cache_dir) -> pd.DataFrame:
     """SIC code and SEC name per CIK (cached compactly; SIC codes rarely change)."""
     path = Path(cache_dir) / "sic_map.pkl"
     known = pd.read_pickle(path) if path.exists() else pd.DataFrame(columns=["sic", "sec_name"])
     todo = [int(c) for c in ciks if int(c) not in known.index]
-    rows = {}
-    for i, cik in enumerate(todo):
+
+    def one(cik):
         try:
             sub = client._get_json(f"https://data.sec.gov/submissions/CIK{cik:010d}.json", None) or {}
-            rows[cik] = (sub.get("sic"), sub.get("name"))
+            return (sub.get("sic"), sub.get("name"))
         except Exception:
-            rows[cik] = (None, None)
-        if (i + 1) % 250 == 0:
-            print(f"  SEC industry codes: {i + 1}/{len(todo)}")
+            return (None, None)
+
+    rows = _parallel(one, todo, label="SEC industry codes")
     if rows:
         known = pd.concat([known, pd.DataFrame.from_dict(rows, orient="index", columns=["sic", "sec_name"])])
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -94,18 +107,19 @@ def company_sectors(client, ciks, cache_dir) -> pd.DataFrame:
 def download_recent_facts(client, ids: dict[str, int], years: int = 4) -> pd.DataFrame:
     """Company facts for many companies without caching the raw files; keeps recent rows only."""
     cutoff = pd.Timestamp.today() - pd.DateOffset(years=years)
-    frames = []
-    for i, (t, cik) in enumerate(ids.items()):
+
+    def one(t):
         try:
-            payload = client.company_facts(int(cik), cache=False)
+            payload = client.company_facts(int(ids[t]), cache=False)
         except Exception:
-            payload = None
-        if payload:
-            f = facts_to_long(payload, t)
-            if not f.empty:
-                frames.append(f[f["end"] >= cutoff])
-        if (i + 1) % 250 == 0:
-            print(f"  EDGAR (broader universe): {i + 1}/{len(ids)}")
+            return None
+        if not payload:
+            return None
+        f = facts_to_long(payload, t)
+        return f[f["end"] >= cutoff] if not f.empty else None
+
+    res = _parallel(one, list(ids), label="EDGAR (broader universe)")
+    frames = [f for f in res.values() if f is not None and not f.empty]
     return pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
 
 

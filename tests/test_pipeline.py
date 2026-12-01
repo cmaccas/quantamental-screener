@@ -235,6 +235,8 @@ def test_sic_sectors():
     assert sic_to_sector(6798) == "Real Estate" and sic_to_sector(6021) == "Financials"
     assert sic_to_sector(1311) == "Energy" and sic_to_sector(7372) == "Information Technology"
     assert sic_to_sector(None) == "Unknown"
+    assert sic_to_sector(7948) == "Consumer Discretionary"     # racetracks, not media
+    assert sic_to_sector(4922) == "Energy" and sic_to_sector(3533) == "Energy" and sic_to_sector(3021) == "Consumer Discretionary"
 
 
 def test_build_universe_offline(monkeypatch, tmp_path):

@@ -50,7 +50,9 @@ STOCK_TAGS: dict[str, list[str]] = {
     "debt_lt": ["LongTermDebtNoncurrent", "LongTermDebt"],
     "debt_st": ["LongTermDebtCurrent", "DebtCurrent", "ShortTermBorrowings"],
     "receivables": ["AccountsReceivableNetCurrent", "ReceivablesNetCurrent"],
-    "shares": ["EntityCommonStockSharesOutstanding", "CommonStockSharesOutstanding"],
+    # Dual-class companies (e.g. Nike) report shares per class, which the SEC's summary data omits;
+    # the diluted weighted-average share count is the fallback.
+    "shares": ["EntityCommonStockSharesOutstanding", "CommonStockSharesOutstanding", "WeightedAverageNumberOfDilutedSharesOutstanding"],
 }
 
 SEC_TICKERS_URL = "https://www.sec.gov/files/company_tickers.json"
@@ -73,17 +75,24 @@ class EdgarClient:
         self.cache.mkdir(parents=True, exist_ok=True)
         self.min_interval = min_interval
         self._last = 0.0
+        import threading
+
+        self._lock = threading.Lock()  # shared rate limit when downloading in parallel
+
+    def _throttle(self) -> None:
+        with self._lock:
+            wait = self.min_interval - (time.time() - self._last)
+            if wait > 0:
+                time.sleep(wait)
+            self._last = time.time()
 
     def _get_json(self, url: str, cache_name: str | None, max_age_days: float = 7.0) -> dict | None:
         """cache_name=None fetches without writing to disk (for bulk downloads)."""
         path = self.cache / cache_name if cache_name else None
         if path is not None and path.exists() and (time.time() - path.stat().st_mtime) < max_age_days * 86400:
             return json.loads(path.read_text())
-        wait = self.min_interval - (time.time() - self._last)
-        if wait > 0:
-            time.sleep(wait)
-        resp = self.session.get(url, timeout=30)
-        self._last = time.time()
+        self._throttle()
+        resp = self.session.get(url, timeout=60)
         if resp.status_code == 404:
             return None
         resp.raise_for_status()
@@ -95,11 +104,8 @@ class EdgarClient:
         path = self.cache / cache_name
         if path.exists() and (time.time() - path.stat().st_mtime) < max_age_days * 86400:
             return path.read_text(encoding="latin-1")
-        wait = self.min_interval - (time.time() - self._last)
-        if wait > 0:
-            time.sleep(wait)
+        self._throttle()
         resp = self.session.get(url, timeout=120)
-        self._last = time.time()
         resp.raise_for_status()
         path.write_bytes(resp.content)
         return resp.content.decode("latin-1")
