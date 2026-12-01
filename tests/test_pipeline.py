@@ -289,3 +289,42 @@ def test_pinned_cik_beats_shared_name(tmp_path):
                 choose=lambda s, c: 813828, pinned=pinned).set_index("symbol")
     assert r.at["VIAB", "cik"] == 1339947 and r.at["CBS", "cik"] == 813828
     assert r.at["VIAB", "canonical"] != r.at["CBS", "canonical"]          # two companies stay two companies
+
+
+def test_score_against_reference_matches_self_scoring():
+    """Scoring a reference member against the reference gives its own score; outsiders share the scale."""
+    cfg = load_config()
+    rng = np.random.default_rng(5)
+    cols = ["roic", "accruals", "net_debt_ebitda", "fcf_yield", "ebit_yield", "mom_12_1", "margin_chg"]
+    ref = pd.DataFrame(rng.normal(size=(120, 7)), columns=cols, index=[f"R{i}" for i in range(120)])
+    sec = pd.Series(np.where(np.arange(120) % 2, "A", "B"), index=ref.index)
+    own = score(ref, sec, cfg)
+    again = score(ref.iloc[:5], sec.iloc[:5], cfg, reference=(ref, sec))
+    assert np.allclose(again["composite"], own["composite"].iloc[:5], atol=1e-9)
+    better = ref.iloc[[0]].copy() + 1.0                        # an outsider better on every metric's raw value
+    better.index = ["X"]
+    better[["accruals", "net_debt_ebitda"]] -= 2.0             # those are lower-is-better
+    x = score(better, pd.Series(["A"], index=["X"]), cfg, reference=(ref, sec))
+    assert x.at["X", "composite"] > own.at["R0", "composite"]
+
+
+def test_rating_matcher_and_loadings():
+    from qscreen.rating import Matcher, project_loadings
+
+    m = Matcher([{"t": "AAPL", "n": "Apple Inc.", "cik": 320193}, {"t": "RKLB", "n": "Rocket Lab Corp", "cik": 1819994}],
+                {"JPM": {"n": "JPMorgan Chase & Co.", "why": "Financials: outside the methodology"}},
+                {"APPLE": {320193}, "~APPLE": {320193}}, set())
+    assert m.match("APPLE INC", None) == ("rated", "AAPL")
+    assert m.match("Rocket Lab Corporation", None) == ("rated", "RKLB")
+    assert m.match("JPMorgan Chase & Co", None)[0] == "unrated"
+    assert m.match("Some Private Co", None) is None
+
+    rng = np.random.default_rng(0)
+    idx = pd.bdate_range("2024-01-01", periods=300)
+    f = rng.normal(0, 0.01, 300)
+    core = pd.DataFrame({f"C{i}": 100 * np.cumprod(1 + f * (0.5 + i / 20) + rng.normal(0, 0.005, 300)) for i in range(20)}, index=idx)
+    ext = pd.DataFrame({"X": 100 * np.cumprod(1 + f + rng.normal(0, 0.005, 300))}, index=idx)
+    B, D = project_loadings(core, ext, idx[-1], list(core.columns), lookback=250, k=3)
+    vol_model = np.sqrt((B.loc["X"] ** 2).sum() + D["X"])
+    vol_real = ext["X"].pct_change().tail(250).std() * np.sqrt(252)
+    assert abs(vol_model - vol_real) / vol_real < 0.1        # the factor model reproduces its volatility

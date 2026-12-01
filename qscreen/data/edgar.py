@@ -74,9 +74,10 @@ class EdgarClient:
         self.min_interval = min_interval
         self._last = 0.0
 
-    def _get_json(self, url: str, cache_name: str, max_age_days: float = 7.0) -> dict | None:
-        path = self.cache / cache_name
-        if path.exists() and (time.time() - path.stat().st_mtime) < max_age_days * 86400:
+    def _get_json(self, url: str, cache_name: str | None, max_age_days: float = 7.0) -> dict | None:
+        """cache_name=None fetches without writing to disk (for bulk downloads)."""
+        path = self.cache / cache_name if cache_name else None
+        if path is not None and path.exists() and (time.time() - path.stat().st_mtime) < max_age_days * 86400:
             return json.loads(path.read_text())
         wait = self.min_interval - (time.time() - self._last)
         if wait > 0:
@@ -86,7 +87,8 @@ class EdgarClient:
         if resp.status_code == 404:
             return None
         resp.raise_for_status()
-        path.write_text(resp.text)
+        if path is not None:
+            path.write_text(resp.text)
         return resp.json()
 
     def get_text(self, url: str, cache_name: str, max_age_days: float = 30.0) -> str:
@@ -112,8 +114,8 @@ class EdgarClient:
         df["ticker"] = df["ticker"].str.upper().str.replace(".", "-", regex=False)
         return df[["ticker", "cik", "name"]].drop_duplicates("ticker")
 
-    def company_facts(self, cik: int) -> dict | None:
-        return self._get_json(COMPANYFACTS_URL.format(cik=int(cik)), f"CIK{int(cik):010d}.json")
+    def company_facts(self, cik: int, cache: bool = True) -> dict | None:
+        return self._get_json(COMPANYFACTS_URL.format(cik=int(cik)), f"CIK{int(cik):010d}.json" if cache else None)
 
 
 def facts_to_long(facts: dict, ticker: str) -> pd.DataFrame:

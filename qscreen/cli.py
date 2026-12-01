@@ -30,10 +30,40 @@ def _finish(data: Data, cfg: dict, bt: dict | None, ff: pd.DataFrame | None, met
         sf = bt["style_factors"].copy()
         attributions.append(attribute(bt["returns"]["port"], sf, None, "In-universe style factors (MKT, QUAL, VAL, MOM)"))
     payload = build_payload(snap, data.close, cfg, bt, attributions, {"names": data.meta["name"].to_dict(), "meta": meta_block})
+    payload["aliases"], payload["unrated"] = rating_lookup(data, snap, cfg)
     path = write_json(payload, out)
     write_score_history(data, snap, bt, Path(out).with_name("score_history.csv.gz"))
     print(f"Wrote {path} ({path.stat().st_size / 1e6:.2f} MB): {len(payload['stocks'])} scored names, "
           f"{len(snap.weights)} holdings as of {snap.date.date()}")
+    return snap, payload
+
+
+def rating_lookup(data: Data, snap, cfg: dict) -> tuple[dict, dict]:
+    """For the portfolio-rating page: share-class aliases (GOOGL -> GOOG) and, for index members
+    without a score, the reason (excluded sector, missing data, size or liquidity floor)."""
+    aliases = {s: c for s, c in data.membership.canonical.items()
+               if isinstance(c, str) and c != s and s in set(data.membership.current)}
+    scored = set(snap.scores["composite"].dropna().index)
+    excluded = set(cfg["universe"]["exclude_sectors"])
+    last_px = data.close.ffill().iloc[-1] if len(data.close) else pd.Series(dtype=float)
+    unrated = {}
+    for t in data.membership.members(snap.date):
+        if t in scored:
+            continue
+        sector = data.meta["sector"].get(t, "Unknown") if "sector" in data.meta else "Unknown"
+        if sector in excluded:
+            why = f"{sector}: outside the methodology (ROIC, FCF and leverage don't describe these businesses)"
+        elif pd.isna(last_px.get(t)):
+            why = "No price data"
+        elif t in snap.factors.index:
+            why = "Missing quality or value data"
+        else:
+            why = "Below the size or liquidity floor, or missing fundamentals"
+        unrated[t] = {"n": data.meta["name"].get(t, t), "s": sector, "why": why}
+    for s, c in aliases.items():  # explain aliases of unrated names too
+        if c in unrated:
+            unrated.setdefault(s, unrated[c])
+    return aliases, unrated
 
 
 def write_score_history(data: Data, snap, bt: dict | None, path: Path) -> None:
@@ -72,7 +102,12 @@ def cmd_demo(args) -> None:
             "Run `qscreen run` with config.toml to produce live S&P 500 output from SEC EDGAR filings.",
         ],
     }
-    _finish(data, cfg, bt, None, meta, args.out)
+    snap, payload = _finish(data, cfg, bt, None, meta, args.out)
+    import json
+    from .rating import load_fund_list
+    funds = {t: {"kind": r["kind"]} for t, r in load_fund_list("data/rating_etfs.csv").iterrows()}
+    Path(args.out).with_name("rating_data.json").write_text(json.dumps(
+        {"as_of": str(snap.date.date()), "ext_stocks": [], "ext_unrated": {}, "funds": funds, "demo": True}))
 
 
 def build_universe(client, cfg: dict, ua: str):
@@ -220,7 +255,35 @@ def cmd_run(args) -> None:
             "former_members": resolution.where(resolution.notna(), None).to_dict("records"),
         },
     }
-    _finish(data, cfg, bt, ff, meta_block, args.out)
+    snap, payload = _finish(data, cfg, bt, ff, meta_block, args.out)
+    if not args.no_rating:
+        print("6/6 portfolio-rating data (broader universe, ETF look-through)")
+        build_rating_data(client, data, snap, payload, cfg, Path(args.out).with_name("rating_data.json"))
+
+
+def build_rating_data(client, data: Data, snap, payload: dict, cfg: dict, path: Path) -> None:
+    import json
+
+    from .data.tickers import CIK_LOOKUP_URL, parse_cik_lookup
+    from .export import _clean
+    from .rating import Matcher, broader_universe, fund_lookthrough, load_fund_list
+
+    core_tickers = set(data.membership.current) | {c for c in data.membership.canonical.values() if isinstance(c, str)}
+    ext, ext_unrated, excl_ciks = broader_universe(client, data, snap, cfg, None, core_tickers)
+    cik = data.meta["cik"] if "cik" in data.meta else pd.Series(dtype=float)
+    core = [{"t": s["t"], "n": s["n"], "cik": cik.get(s["t"])} for s in payload["stocks"]]
+    excl_sectors = set(cfg["universe"]["exclude_sectors"])
+    core_excl = {int(c) for t, c in cik.items() if pd.notna(c) and data.meta["sector"].get(t) in excl_sectors}
+    try:
+        sec_index = parse_cik_lookup(client.get_text(CIK_LOOKUP_URL, "cik-lookup-data.txt"))
+    except Exception as exc:
+        print(f"  (SEC name index unavailable: {exc})")
+        sec_index = {}
+    matcher = Matcher(core + ext, {**payload.get("unrated", {}), **ext_unrated}, sec_index, excl_ciks | core_excl)
+    funds = fund_lookthrough(client, load_fund_list(cfg["universe"].get("rating_funds_csv", "data/rating_etfs.csv")), matcher)
+    out = {"as_of": str(snap.date.date()), "ext_stocks": ext, "ext_unrated": ext_unrated, "funds": funds}
+    path.write_text(json.dumps(_clean(out), separators=(",", ":")))
+    print(f"Wrote {path} ({path.stat().st_size / 1e6:.2f} MB): {len(ext)} more stocks, {len(funds)} funds")
 
 
 def cmd_universe(args) -> None:
@@ -255,6 +318,7 @@ def main(argv=None) -> None:
     r.add_argument("--overrides", default="overrides.csv")
     r.add_argument("--prices-csv", default=None, help="long CSV date,ticker,close,volume instead of yfinance")
     r.add_argument("--no-backtest", action="store_true")
+    r.add_argument("--no-rating", action="store_true", help="skip the portfolio-rating data (broader universe, ETF look-through)")
     r.set_defaults(func=cmd_run)
     u = sub.add_parser("universe", help="resolve the point-in-time universe and print a coverage report")
     u.add_argument("--config", default="config.toml")
